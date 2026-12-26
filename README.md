@@ -1,19 +1,39 @@
-# Nintendo Store Tracker
+# LibraryTracker (Nintendo Store Tracker)
 
-A lightweight Python application that tracks games from the Nintendo Europe Store, fetches EUR prices and active discounts from the Nintendo eShop pricing API, stores everything in SQLite, preserves when each game was added to your library, and keeps a dedicated field for your personal game actions (`Liked`, `Disliked`, `Neutral`, `Bought`).
+A lightweight Python data aggregator and **mobile-friendly dark-theme web app** that tracks games from the Nintendo Europe Store, fetches EUR prices and active discounts from the Nintendo eShop pricing API, stores everything in SQLite, lets you record personal actions (`Liked`, `Disliked`, `Neutral`, `Bought`), and logs refresh errors you can review and mark as read.
 
-Built to run reliably on a low-resource **Oracle Cloud Always Free Linux VM** (ARM64 Ampere A1 or AMD E2.1.Micro).
+Built to run reliably on an **Oracle Cloud Always Free Linux VM** (ARM64 Ampere A1 or AMD E2.1.Micro).
 
 ## Features
 
-- **Paginated catalog sync**: Fetches games from `https://searching.nintendo-europe.com/en/select?q=*&fq=type:GAME&start=<start>&rows=<rows>` page by page (low memory footprint). Note: Solr pagination is 0-indexed (`start=0` returns the first game).
-- **Upsert behavior**: Inserts new games and updates existing ones on subsequent runs while **preserving** `added_at` and your `user_action`.
-- **Configurable daily schedule**: Edit `schedule.refresh_times` and `schedule.timezone` in `config.yaml` (default: **04:00** and **16:00** — 4 AM and 4 PM). Supports both 24-hour (`"04:00"`, `"16:00"`) and 12-hour (`"4 AM"`, `"4:00 PM"`) notation.
-- **Last refresh tracking**: Persists `last_refresh_at`, status, trigger, and run metrics in SQLite (`app_metadata` + `refresh_runs` history table).
-- **EUR pricing & active discounts**: Queries `https://api.ec.nintendo.com/v1/price` in batches (default `country=DE`, `lang=en`, `50` NSUIDs per call). Checks `discount_price` together with `start_datetime` and `end_datetime` to store exact `regular_price`, `discount_price`, `discount_amount`, `discount_percent`, and `current_price` in EUR.
-- **Library timestamp & user actions**:
-  - `added_at`: UTC ISO-8601 timestamp recorded once when a game first enters the DB.
-  - `user_action`: Nullable field constrained to `'Liked'`, `'Disliked'`, `'Neutral'`, or `'Bought'` (plus `user_action_updated_at`).
+### Store Aggregation & Scheduler
+- **Paginated catalog sync**: Fetches games from `https://searching.nintendo-europe.com/en/select?q=*&fq=type:GAME&start=<start>&rows=<rows>` (0-indexed Solr pagination).
+- **Rich metadata**: Stores title, artwork, store URL, `system_names_txt` (including `Nintendo Switch 2`), `pretty_date_s`, `date_from`, `game_category`, `product_catalog_description_s`, `publisher`, `age_rating_value`, `coop_play_b`, `players_from_system_i` / `players_to_system_i`, `players_from_local_i` / `players_to_local_i`, `players_from_online_i` / `players_to_online_i`, and `demo_availability`.
+- **Upsert & preservation**: Inserts new games and updates existing ones while preserving `added_at`, `user_action`, and `user_action_updated_at`.
+- **Configurable daily schedule**: Default `04:00` and `16:00` (4 AM & 4 PM) in `config.yaml`, supporting 24h (`"04:00"`) or 12h (`"4 AM"`) format and any IANA timezone.
+- **EUR pricing & active discounts**: Batched calls to `https://api.ec.nintendo.com/v1/price?country=DE&lang=en`, verifying `discount_price` against `start_datetime` and `end_datetime`.
+- **Refresh error tracking**: All refresh/pricing errors are saved in `refresh_errors` with read/unread state.
+
+### Web Application (Dark Theme, Mobile-Friendly)
+- **Login with captcha**: Username/password stored in `config.yaml` (`web.auth`) plus a pure-Python SVG captcha shared across workers in SQLite, CSRF protection, and `HttpOnly` session cookies.
+- **Last refresh banner**: Always visible in the sticky top header with status indicator.
+- **Paginated games list**: Configurable via `web.page_size` (default: **25** games per page).
+- **Rich game cards**:
+  - Entire card opens the game on the Nintendo Store in a new tab.
+  - Bold title, image, **Nintendo Switch 2** highlighted badge vs other systems, launch date, and categories.
+  - Large bold price display — strikethrough regular price + discounted price + discount % + expiry date when discounted.
+  - Catalog description (`product_catalog_description_s`), publisher, `PEGI <value>`, `Co-op`, `Single System (X-Y)`, `Local Wireless (X-Y)`, `Online (X-Y)`, and `Demo available`.
+  - Reaction emoticon pill and clickable **Like**, **Dislike**, **Neutral**, and **Bought** buttons that persist immediately (click an active button again to clear it).
+- **Sorting**: Discount %, Price (lowest), Price (highest), Date (newest), Date (oldest).
+- **Filtering** (sidebar on desktop, slide-over drawer on mobile, synced to URL):
+  - Playable on (default: `Nintendo Switch 2` and `Nintendo Switch` checked)
+  - Discounted only
+  - Genre (`game_category`)
+  - Multiplayer (`Co-op play`, `Local multiplayer`)
+  - Text search (`title` and `publisher`)
+  - Actions (default: `Liked`, `Neutral`, `No action` checked; `Bought`, `Disliked` unchecked)
+  - Demo available
+- **Refresh Errors page (`/errors`)**: View all or unread-only errors with badge count in the nav bar, mark individual errors as read, or mark all as read.
 
 ## Quick Start
 
@@ -22,58 +42,32 @@ python3 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
 
-# Quick smoke test (fetches 50 games + their EUR prices)
+# 1. Smoke test data fetch (50 games + EUR prices)
 python3 main.py run-once --max-games 50
 
-# Check status, last refresh time, and upcoming schedule
-python3 main.py status
+# 2. Launch the web UI (http://localhost:8080)
+python3 main.py web
+# Or with gunicorn (production):
+# gunicorn --workers 2 --threads 4 --bind 0.0.0.0:8080 wsgi:app
 
-# Browse active discounts
-python3 main.py list --on-sale --order-by discount --limit 20
-
-# Set your action for a game (by fs_id or NSUID)
-python3 main.py set-action 1316162 Liked
-
-# Run the recurring daily scheduler (uses config.yaml times)
+# 3. Run the recurring daily scheduler
 python3 main.py daemon
 ```
 
-For full deployment instructions on **Oracle Cloud Infrastructure (OCI)** with `systemd` (or `cron`), see [docs/ORACLE_CLOUD_SETUP.md](docs/ORACLE_CLOUD_SETUP.md).
+For full **Oracle Cloud Linux** deployment instructions (VCN ingress rules, firewall, `systemd` services for both daemon and gunicorn web app, HTTPS with Caddy), see [docs/ORACLE_CLOUD_SETUP.md](docs/ORACLE_CLOUD_SETUP.md).
 
 ## CLI Commands
 
 | Command | Description |
 | --- | --- |
-| `python3 main.py daemon` | Runs continuously and triggers refreshes at the times configured in `config.yaml` |
-| `python3 main.py run-once [--max-games N] [--skip-prices]` | Runs one refresh immediately |
-| `python3 main.py status` | Displays DB stats, `last_refresh_at`, action counts, and next scheduled runs |
+| `python3 main.py web [--host H] [--port P]` | Starts the web application (dev server) |
+| `python3 main.py daemon` | Runs the recurring daily refresh scheduler |
+| `python3 main.py run-once [--max-games N] [--skip-prices]` | Runs one store refresh immediately |
+| `python3 main.py status` | Displays DB stats, `last_refresh_at`, unread errors, and schedule |
 | `python3 main.py history [--limit N]` | Shows recent entries from `refresh_runs` |
-| `python3 main.py list [--search TEXT] [--action ACTION] [--on-sale] [--has-price] [--order-by title\|added\|price\|discount] [--limit N]` | Queries stored games |
+| `python3 main.py list [...]` | Queries stored games from the terminal |
 | `python3 main.py show <fs_id_or_nsuid>` | Prints the full JSON record for one game |
 | `python3 main.py set-action <fs_id_or_nsuid> <Liked\|Disliked\|Neutral\|Bought\|clear>` | Sets or clears `user_action` |
-
-## Configuration (`config.yaml`)
-
-```yaml
-schedule:
-  timezone: "UTC" # e.g. "Europe/Bucharest" or "Europe/Berlin"
-  refresh_times:
-    - name: "Refresh 1"
-      time: "04:00" # 4 AM
-    - name: "Refresh 2"
-      time: "16:00" # 4 PM
-  run_on_startup_if_empty: true
-```
-
-When you change `config.yaml`, restart the service (`sudo systemctl restart nintendo-tracker`) to apply the new schedule.
-
-## SQLite Database Schema
-
-Default path: `data/nintendo_games.db` (WAL mode enabled so CLI reads work during active refreshes).
-
-- **`games`**: Primary key `fs_id`, game metadata, `nsuid`, `nsuids_json`, EUR pricing (`regular_price`, `discount_price`, `discount_amount`, `discount_percent`, `discount_start_at`, `discount_end_at`, `has_active_discount`, `current_price`, `sales_status`, `price_currency`, `price_country`, `price_updated_at`, `price_checked_at`), `added_at`, `updated_at`, `user_action`, `user_action_updated_at`.
-- **`refresh_runs`**: History of every run with timestamps, status (`running`/`success`/`partial`/`failed`), counts, duration, and errors.
-- **`app_metadata`**: Key/value store containing `last_refresh_at`, `last_refresh_status`, `last_refresh_trigger`, `last_refresh_run_id`, and `last_refresh_summary`.
 
 ## Running Tests
 

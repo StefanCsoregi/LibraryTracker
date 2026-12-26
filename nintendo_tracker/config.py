@@ -104,6 +104,30 @@ class LoggingConfig:
 
 
 @dataclass(frozen=True)
+class WebAuthConfig:
+    """Login credentials stored in config.yaml (overridable via environment variables)."""
+
+    username: str = "nintendogameslib"
+    password: str = "L18r4ryG4m3$F0rTh3N!nt3nd0"
+
+
+@dataclass(frozen=True)
+class WebConfig:
+    """Web application server, pagination, and authentication settings."""
+
+    host: str = "0.0.0.0"
+    port: int = 8080
+    page_size: int = 25
+    store_base_url: str = "https://www.nintendo.com"
+    secret_key: str | None = None
+    secure_cookie: bool = False
+    session_lifetime_hours: int = 168
+    captcha_length: int = 5
+    captcha_ttl_seconds: int = 300
+    auth: WebAuthConfig = field(default_factory=WebAuthConfig)
+
+
+@dataclass(frozen=True)
 class AppConfig:
     """Top-level application configuration."""
 
@@ -111,6 +135,7 @@ class AppConfig:
     api: NintendoApiConfig = field(default_factory=NintendoApiConfig)
     database: DatabaseConfig = field(default_factory=DatabaseConfig)
     logging: LoggingConfig = field(default_factory=LoggingConfig)
+    web: WebConfig = field(default_factory=WebConfig)
     config_path: Path | None = None
 
 
@@ -247,10 +272,66 @@ def load_config(path: str | Path = "config.yaml") -> AppConfig:
     log_file = _resolve_relative_path(str(log_file_raw), base_dir) if log_file_raw else None
     log_cfg = LoggingConfig(level=level, file=log_file)
 
+    # Web
+    import os
+
+    raw_web = data.get("web") or {}
+    web_host = str(raw_web.get("host", WebConfig.host)).strip()
+    web_port = int(raw_web.get("port", WebConfig.port))
+    if web_port < 1 or web_port > 65535:
+        raise ValueError("web.port must be between 1 and 65535.")
+
+    web_page_size = int(raw_web.get("page_size", WebConfig.page_size))
+    if web_page_size < 1 or web_page_size > 200:
+        raise ValueError("web.page_size must be between 1 and 200.")
+
+    store_base_url = str(raw_web.get("store_base_url", WebConfig.store_base_url)).strip().rstrip("/")
+    if not store_base_url.startswith(("http://", "https://")):
+        raise ValueError("web.store_base_url must start with http:// or https://.")
+
+    secret_key_raw = os.environ.get("NINTENDO_WEB_SECRET_KEY") or raw_web.get("secret_key")
+    secret_key = str(secret_key_raw).strip() if secret_key_raw else None
+
+    captcha_length = int(raw_web.get("captcha_length", WebConfig.captcha_length))
+    if captcha_length < 4 or captcha_length > 8:
+        raise ValueError("web.captcha_length must be between 4 and 8.")
+
+    captcha_ttl = int(raw_web.get("captcha_ttl_seconds", WebConfig.captcha_ttl_seconds))
+    if captcha_ttl < 30:
+        raise ValueError("web.captcha_ttl_seconds must be >= 30.")
+
+    session_hours = int(raw_web.get("session_lifetime_hours", WebConfig.session_lifetime_hours))
+    if session_hours < 1:
+        raise ValueError("web.session_lifetime_hours must be >= 1.")
+
+    raw_auth = raw_web.get("auth") or {}
+    auth_username = os.environ.get("NINTENDO_WEB_USERNAME") or str(
+        raw_auth.get("username", WebAuthConfig.username)
+    )
+    auth_password = os.environ.get("NINTENDO_WEB_PASSWORD") or str(
+        raw_auth.get("password", WebAuthConfig.password)
+    )
+    if not auth_username or not auth_password:
+        raise ValueError("web.auth.username and web.auth.password must be non-empty.")
+
+    web_cfg = WebConfig(
+        host=web_host,
+        port=web_port,
+        page_size=web_page_size,
+        store_base_url=store_base_url,
+        secret_key=secret_key,
+        secure_cookie=bool(raw_web.get("secure_cookie", False)),
+        session_lifetime_hours=session_hours,
+        captcha_length=captcha_length,
+        captcha_ttl_seconds=captcha_ttl,
+        auth=WebAuthConfig(username=auth_username, password=auth_password),
+    )
+
     return AppConfig(
         schedule=schedule_cfg,
         api=api_cfg,
         database=db_cfg,
         logging=log_cfg,
+        web=web_cfg,
         config_path=config_path,
     )

@@ -1,0 +1,467 @@
+"""Tests for Flask web application, auth+captcha, filtering, sorting, actions, and errors."""
+
+from __future__ import annotations
+
+from datetime import datetime, timezone
+from decimal import Decimal
+from pathlib import Path
+import sqlite3
+import tempfile
+import unittest
+
+from nintendo_tracker.client import parse_game_doc
+from nintendo_tracker.config import AppConfig, DatabaseConfig, WebAuthConfig, WebConfig, load_config
+from nintendo_tracker.database import GameDatabase
+from nintendo_tracker.models import GameRecord, PriceInfo, UserAction
+from nintendo_tracker.web import create_app
+
+REPO_CONFIG = Path(__file__).resolve().parent.parent / "config.yaml"
+
+
+class TestWebApp(unittest.TestCase):
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.db_path = Path(self._tmp.name) / "web_test.db"
+        self.config = AppConfig(
+            database=DatabaseConfig(path=self.db_path),
+            web=WebConfig(
+                page_size=25,
+                store_base_url="https://www.nintendo.com",
+                secret_key="test-secret-key",
+                auth=WebAuthConfig(
+                    username="nintendogameslib",
+                    password="L18r4ryG4m3$F0rTh3N!nt3nd0",
+                ),
+            ),
+        )
+        self._seed_db()
+        self.app = create_app(config=self.config)
+        self.app.config["TESTING"] = True
+        self.client = self.app.test_client()
+
+    def tearDown(self) -> None:
+        self._tmp.cleanup()
+
+    def _seed_db(self) -> None:
+        with GameDatabase(self.db_path) as db:
+            db.upsert_games(
+                [
+                    GameRecord(
+                        fs_id="1",
+                        title="Terranigma Switch 2",
+                        nsuid="70010000000001",
+                        url="/en-gb/Games/Terranigma-1.html",
+                        systems=["Nintendo Switch 2"],
+                        game_categories=["action", "rpg"],
+                        publisher="Square Enix",
+                        release_date="2027-01-14T00:00:00Z",
+                        pretty_release_date="14/01/2027",
+                        product_catalog_description="Classic JRPG reborn.",
+                        age_rating_value="12",
+                        coop_play=True,
+                        players_from_system=1,
+                        players_to_system=2,
+                        players_from_local=2,
+                        players_to_local=4,
+                        players_from_online=2,
+                        players_to_online=8,
+                        demo_available=True,
+                    ),
+                    GameRecord(
+                        fs_id="2",
+                        title="Hollow Indie",
+                        nsuid="70010000000002",
+                        url="/en-gb/Games/Hollow-Indie-2.html",
+                        systems=["Nintendo Switch"],
+                        game_categories=["action", "platformer"],
+                        publisher="Team Indie",
+                        release_date="2020-05-01T00:00:00Z",
+                        pretty_release_date="01/05/2020",
+                        product_catalog_description="Explore underground caverns.",
+                        age_rating_value="7",
+                        coop_play=False,
+                        players_from_system=1,
+                        players_to_system=1,
+                        demo_available=False,
+                    ),
+                    GameRecord(
+                        fs_id="3",
+                        title="Old 3DS Classic",
+                        nsuid="50010000000003",
+                        url="/en-gb/Games/3DS-Classic-3.html",
+                        systems=["Nintendo 3DS"],
+                        game_categories=["puzzle"],
+                        publisher="Nintendo",
+                        release_date="2015-03-10T00:00:00Z",
+                        pretty_release_date="10/03/2015",
+                        product_catalog_description="Pocket puzzle game.",
+                        age_rating_value="3",
+                        demo_available=False,
+                    ),
+                    GameRecord(
+                        fs_id="4",
+                        title="Bought Adventure",
+                        nsuid="70010000000004",
+                        url="/en-gb/Games/Bought-4.html",
+                        systems=["Nintendo Switch"],
+                        game_categories=["adventure"],
+                        publisher="Nintendo",
+                        release_date="2024-06-15T00:00:00Z",
+                        pretty_release_date="15/06/2024",
+                        product_catalog_description="Already in my collection.",
+                        age_rating_value="12",
+                    ),
+                    GameRecord(
+                        fs_id="5",
+                        title="Disliked Racer",
+                        nsuid="70010000000005",
+                        url="/en-gb/Games/Disliked-5.html",
+                        systems=["Nintendo Switch"],
+                        game_categories=["racing"],
+                        publisher="Speed Co",
+                        release_date="2022-09-01T00:00:00Z",
+                        pretty_release_date="01/09/2022",
+                        product_catalog_description="Not my favorite racer.",
+                        age_rating_value="3",
+                    ),
+                ]
+            )
+            db.update_prices(
+                [
+                    PriceInfo(
+                        nsuid="70010000000001",
+                        country="DE",
+                        sales_status="onsale",
+                        currency="EUR",
+                        regular_price=Decimal("59.99"),
+                        discount_price=Decimal("29.99"),
+                        discount_amount=Decimal("30.00"),
+                        discount_percent=50.01,
+                        discount_end_at="2027-02-01T22:59:59Z",
+                        has_active_discount=True,
+                        current_price=Decimal("29.99"),
+                    ),
+                    PriceInfo(
+                        nsuid="70010000000002",
+                        country="DE",
+                        sales_status="onsale",
+                        currency="EUR",
+                        regular_price=Decimal("19.99"),
+                        discount_price=Decimal("4.99"),
+                        discount_amount=Decimal("15.00"),
+                        discount_percent=75.04,
+                        discount_end_at="2027-01-15T22:59:59Z",
+                        has_active_discount=True,
+                        current_price=Decimal("4.99"),
+                    ),
+                    PriceInfo(
+                        nsuid="70010000000004",
+                        country="DE",
+                        sales_status="onsale",
+                        currency="EUR",
+                        regular_price=Decimal("49.99"),
+                        has_active_discount=False,
+                        current_price=Decimal("49.99"),
+                    ),
+                ],
+                now=datetime(2026, 12, 26, 12, 0, 0, tzinfo=timezone.utc),
+            )
+            db.set_user_action("1", UserAction.LIKED)
+            db.set_user_action("4", UserAction.BOUGHT)
+            db.set_user_action("5", UserAction.DISLIKED)
+
+            run = db.start_refresh_run(trigger_type="scheduled:Refresh 1")
+            run.status = "partial"
+            run.prices_errors = 2
+            db.record_refresh_error(
+                run_id=run.run_id,
+                stage="pricing",
+                message="Price batch 1 failed: HTTP 503",
+                details="NSUIDs: 70010000000001",
+            )
+            db.record_refresh_error(
+                run_id=run.run_id,
+                stage="pricing",
+                message="Price batch 2 failed: Timeout",
+                details="NSUIDs: 70010000000002",
+            )
+            db.finish_refresh_run(run)
+
+    def _get_csrf_and_captcha(self) -> tuple[str, str]:
+        self.client.get("/login")
+        captcha_resp = self.client.get("/captcha.svg")
+        self.assertEqual(captcha_resp.status_code, 200)
+        self.assertEqual(captcha_resp.mimetype, "image/svg+xml")
+
+        with self.client.session_transaction() as sess:
+            csrf = sess["csrf_token"]
+            captcha_id = sess["captcha_id"]
+
+        with GameDatabase(self.db_path) as db:
+            row = db._conn.execute(
+                "SELECT code FROM captchas WHERE id = ?", (captcha_id,)
+            ).fetchone()
+            assert row is not None
+            code = row["code"]
+        return csrf, code
+
+    def _login(self) -> str:
+        csrf, code = self._get_csrf_and_captcha()
+        resp = self.client.post(
+            "/login",
+            data={
+                "csrf_token": csrf,
+                "username": "nintendogameslib",
+                "password": "L18r4ryG4m3$F0rTh3N!nt3nd0",
+                "captcha": code,
+            },
+            follow_redirects=False,
+        )
+        self.assertEqual(resp.status_code, 302)
+        with self.client.session_transaction() as sess:
+            return sess["csrf_token"]
+
+    def test_repo_config_has_exact_credentials_and_page_size_25(self) -> None:
+        cfg = load_config(REPO_CONFIG)
+        self.assertEqual(cfg.web.page_size, 25)
+        self.assertEqual(cfg.web.auth.username, "nintendogameslib")
+        self.assertEqual(cfg.web.auth.password, "L18r4ryG4m3$F0rTh3N!nt3nd0")
+
+    def test_unauthenticated_redirects_and_api_returns_401(self) -> None:
+        self.assertEqual(self.client.get("/").status_code, 302)
+        self.assertEqual(self.client.get("/errors").status_code, 302)
+        self.assertEqual(self.client.get("/api/games").status_code, 401)
+        self.assertEqual(self.client.get("/health").status_code, 200)
+
+    def test_login_rejects_bad_captcha_and_reused_captcha(self) -> None:
+        csrf, code = self._get_csrf_and_captcha()
+        # Wrong captcha fails
+        r1 = self.client.post(
+            "/login",
+            data={
+                "csrf_token": csrf,
+                "username": "nintendogameslib",
+                "password": "L18r4ryG4m3$F0rTh3N!nt3nd0",
+                "captcha": "WRONG",
+            },
+        )
+        self.assertEqual(r1.status_code, 200)
+        self.assertIn(b"Invalid or expired captcha", r1.data)
+
+        # Previous captcha was consumed and cannot be reused
+        r2 = self.client.post(
+            "/login",
+            data={
+                "csrf_token": csrf,
+                "username": "nintendogameslib",
+                "password": "L18r4ryG4m3$F0rTh3N!nt3nd0",
+                "captcha": code,
+            },
+        )
+        self.assertEqual(r2.status_code, 200)
+        self.assertIn(b"Invalid or expired captcha", r2.data)
+
+    def test_login_rejects_wrong_password(self) -> None:
+        csrf, code = self._get_csrf_and_captcha()
+        resp = self.client.post(
+            "/login",
+            data={
+                "csrf_token": csrf,
+                "username": "nintendogameslib",
+                "password": "wrong-password",
+                "captcha": code,
+            },
+        )
+        self.assertEqual(resp.status_code, 200)
+        self.assertIn(b"Invalid username or password", resp.data)
+
+    def test_default_filters_and_game_serialization(self) -> None:
+        self._login()
+        resp = self.client.get("/api/games")
+        self.assertEqual(resp.status_code, 200)
+        data = resp.get_json()
+        # Default systems: Switch 2 & Switch (excludes 3DS id=3)
+        # Default actions: Liked, Neutral, No action (excludes Bought id=4 and Disliked id=5)
+        self.assertEqual([g["fs_id"] for g in data["games"]], ["2", "1"])  # sorted discount_desc
+        self.assertEqual(data["page_size"], 25)
+        self.assertIsNotNone(data["last_refresh_at"])
+        self.assertEqual(data["unread_errors"], 2)
+
+        sw2 = next(g for g in data["games"] if g["fs_id"] == "1")
+        self.assertTrue(sw2["has_switch_2"])
+        self.assertEqual(sw2["store_url"], "https://www.nintendo.com/en-gb/Games/Terranigma-1.html")
+        self.assertEqual(sw2["pegi"], "PEGI 12")
+        self.assertTrue(sw2["coop_play"])
+        self.assertEqual(sw2["single_system"], "Single System (1-2)")
+        self.assertEqual(sw2["local_wireless"], "Local Wireless (2-4)")
+        self.assertEqual(sw2["online"], "Online (2-8)")
+        self.assertTrue(sw2["demo_available"])
+        self.assertEqual(sw2["user_action"], "Liked")
+
+    def test_all_sorts_and_filters(self) -> None:
+        self._login()
+
+        # Price lowest (only Switch 2 & Switch + default actions -> Hollow 4.99, Terranigma 29.99)
+        r = self.client.get("/api/games?sort=price_asc").get_json()
+        self.assertEqual([g["fs_id"] for g in r["games"]], ["2", "1"])
+
+        # Price highest
+        r = self.client.get("/api/games?sort=price_desc").get_json()
+        self.assertEqual([g["fs_id"] for g in r["games"]], ["1", "2"])
+
+        # Date newest
+        r = self.client.get("/api/games?sort=date_desc").get_json()
+        self.assertEqual([g["fs_id"] for g in r["games"]], ["1", "2"])
+
+        # Date oldest
+        r = self.client.get("/api/games?sort=date_asc").get_json()
+        self.assertEqual([g["fs_id"] for g in r["games"]], ["2", "1"])
+
+        # Co-op filter
+        r = self.client.get("/api/games?coop=1").get_json()
+        self.assertEqual([g["fs_id"] for g in r["games"]], ["1"])
+
+        # Local multiplayer filter
+        r = self.client.get("/api/games?local_mp=1").get_json()
+        self.assertEqual([g["fs_id"] for g in r["games"]], ["1"])
+
+        # Demo filter
+        r = self.client.get("/api/games?demo=1").get_json()
+        self.assertEqual([g["fs_id"] for g in r["games"]], ["1"])
+
+        # Genre filter
+        r = self.client.get("/api/games?genres=platformer").get_json()
+        self.assertEqual([g["fs_id"] for g in r["games"]], ["2"])
+
+        # Text search matching publisher
+        r = self.client.get("/api/games?q=square").get_json()
+        self.assertEqual([g["fs_id"] for g in r["games"]], ["1"])
+
+        # System filter including 3DS
+        r = self.client.get("/api/games?systems=Nintendo+3DS").get_json()
+        self.assertEqual([g["fs_id"] for g in r["games"]], ["3"])
+
+        # Action filter for Bought & Disliked
+        r = self.client.get("/api/games?actions=Bought&actions=Disliked").get_json()
+        self.assertEqual({g["fs_id"] for g in r["games"]}, {"4", "5"})
+
+    def test_action_update_persists_and_clears(self) -> None:
+        csrf = self._login()
+        r = self.client.post(
+            "/api/games/2/action",
+            json={"action": "Bought"},
+            headers={"X-CSRF-Token": csrf},
+        )
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.get_json()["user_action"], "Bought")
+
+        # Clearing action
+        r2 = self.client.post(
+            "/api/games/2/action",
+            json={"action": None},
+            headers={"X-CSRF-Token": csrf},
+        )
+        self.assertEqual(r2.status_code, 200)
+        self.assertIsNone(r2.get_json()["user_action"])
+
+        # Missing CSRF rejected
+        r3 = self.client.post("/api/games/2/action", json={"action": "Liked"})
+        self.assertEqual(r3.status_code, 403)
+
+    def test_refresh_errors_view_and_mark_as_read(self) -> None:
+        csrf = self._login()
+        r = self.client.get("/api/errors")
+        self.assertEqual(r.status_code, 200)
+        payload = r.get_json()
+        self.assertEqual(payload["unread_count"], 2)
+        first_id = payload["errors"][0]["id"]
+
+        r_one = self.client.post(
+            f"/api/errors/{first_id}/read",
+            headers={"X-CSRF-Token": csrf},
+        )
+        self.assertEqual(r_one.status_code, 200)
+        self.assertEqual(r_one.get_json()["unread_count"], 1)
+
+        r_unread = self.client.get("/api/errors?unread_only=1").get_json()
+        self.assertEqual(len(r_unread["errors"]), 1)
+
+        r_all = self.client.post(
+            "/api/errors/read-all",
+            headers={"X-CSRF-Token": csrf},
+        )
+        self.assertEqual(r_all.status_code, 200)
+        self.assertEqual(r_all.get_json()["unread_count"], 0)
+        self.assertEqual(r_all.get_json()["marked_count"], 1)
+
+    def test_parse_game_doc_extracts_new_fields(self) -> None:
+        doc = {
+            "fs_id": "99",
+            "title": "Coop Test",
+            "system_names_txt": ["Nintendo Switch 2"],
+            "game_category": ["action,party,puzzle"],
+            "product_catalog_description_s": "Fun co-op game!",
+            "age_rating_value": "7",
+            "coop_play_b": True,
+            "players_from_system_i": 1,
+            "players_to_system_i": 4,
+            "players_from_local_i": 2,
+            "players_to_local_i": 8,
+            "players_from_online_i": 2,
+            "players_to_online_i": 16,
+            "demo_availability": True,
+        }
+        rec = parse_game_doc(doc)
+        assert rec is not None
+        self.assertEqual(rec.game_categories, ["action", "party", "puzzle"])
+        self.assertEqual(rec.product_catalog_description, "Fun co-op game!")
+        self.assertEqual(rec.age_rating_value, "7")
+        self.assertTrue(rec.coop_play)
+        self.assertEqual((rec.players_from_system, rec.players_to_system), (1, 4))
+        self.assertEqual((rec.players_from_local, rec.players_to_local), (2, 8))
+        self.assertEqual((rec.players_from_online, rec.players_to_online), (2, 16))
+        self.assertTrue(rec.demo_available)
+
+    def test_migrates_legacy_v1_database_schema(self) -> None:
+        legacy_path = Path(self._tmp.name) / "legacy.db"
+        conn = sqlite3.connect(str(legacy_path))
+        conn.execute(
+            """
+            CREATE TABLE games (
+                fs_id TEXT PRIMARY KEY,
+                title TEXT NOT NULL,
+                nsuid TEXT,
+                publisher TEXT,
+                release_date TEXT,
+                user_action TEXT,
+                has_active_discount INTEGER NOT NULL DEFAULT 0,
+                current_price REAL,
+                discount_percent REAL,
+                demo_available INTEGER,
+                added_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            )
+            """
+        )
+        conn.execute(
+            "INSERT INTO games (fs_id, title, added_at, updated_at) "
+            "VALUES ('old1', 'Old Game', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')"
+        )
+        conn.commit()
+        conn.close()
+
+        with GameDatabase(legacy_path) as db:
+            cols = {
+                row["name"]
+                for row in db._conn.execute("PRAGMA table_info(games)").fetchall()
+            }
+            self.assertIn("game_categories_json", cols)
+            self.assertIn("product_catalog_description", cols)
+            self.assertIn("coop_play", cols)
+            self.assertIn("players_from_local", cols)
+            self.assertEqual(db.count_games(), 1)
+            self.assertEqual(db.count_unread_errors(), 0)
+
+
+if __name__ == "__main__":
+    unittest.main()

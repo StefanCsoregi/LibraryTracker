@@ -48,3 +48,24 @@ logging:
   level: "INFO"
   # Optional rotating log file path (comment out or set null to log to stdout/journald only).
   file: "logs/nintendo_tracker.log"
+
+web:
+  host: "0.0.0.0"
+  port: 8080
+  # Number of games displayed per page in the web library
+  page_size: 25
+  # Base URL prepended to relative Nintendo store paths returned by the search API
+  store_base_url: "https://www.nintendo.com"
+  # Optional explicit session signing key. When null, one is generated and saved to data/.secret_key
+  secret_key: null
+  # Set to true when serving over HTTPS (e.g. behind Caddy or Nginx with TLS)
+  secure_cookie: false
+  session_lifetime_hours: 168
+  captcha_length: 5
+  captcha_ttl_seconds: 300
+  # Login credentials (single-quoted so '$' and '!' are treated literally by YAML).
+  # Can also be overridden with NINTENDO_WEB_USERNAME and NINTENDO_WEB_PASSWORD env vars.
+  auth:
+    username: 'nintendogameslib'
+    password: 'L18r4ryG4m3$F0rTh3N!nt3nd0'
+

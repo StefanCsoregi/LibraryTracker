@@ -1,0 +1,21 @@
+[Unit]
+Description=Nintendo Store Tracker Web App (LibraryTracker)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+# Change User/Group to opc if you run on Oracle Linux instead of Ubuntu
+User=ubuntu
+Group=ubuntu
+WorkingDirectory=/opt/nintendo_store_tracker
+Environment=PYTHONUNBUFFERED=1
+Environment=NINTENDO_TRACKER_CONFIG=/opt/nintendo_store_tracker/config.yaml
+ExecStart=/opt/nintendo_store_tracker/.venv/bin/gunicorn --workers 2 --threads 4 --bind 0.0.0.0:8080 --timeout 60 wsgi:app
+Restart=always
+RestartSec=10
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

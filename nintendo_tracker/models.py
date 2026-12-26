@@ -70,15 +70,25 @@ class GameRecord:
     systems: list[str] = field(default_factory=list)
     system_types: list[str] = field(default_factory=list)
     categories: list[str] = field(default_factory=list)
+    game_categories: list[str] = field(default_factory=list)
     publisher: str | None = None
     developer: str | None = None
     release_date: str | None = None
     pretty_release_date: str | None = None
     excerpt: str | None = None
+    product_catalog_description: str | None = None
     image_url: str | None = None
     age_rating: str | None = None
+    age_rating_value: str | None = None
     players_from: int | None = None
     players_to: int | None = None
+    coop_play: bool | None = None
+    players_from_system: int | None = None
+    players_to_system: int | None = None
+    players_from_local: int | None = None
+    players_to_local: int | None = None
+    players_from_online: int | None = None
+    players_to_online: int | None = None
     digital_version: bool | None = None
     physical_version: bool | None = None
     demo_available: bool | None = None

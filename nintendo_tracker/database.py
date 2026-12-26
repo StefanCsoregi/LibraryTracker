@@ -1,9 +1,10 @@
-"""SQLite storage layer for games, pricing, refresh history, and metadata."""
+"""SQLite storage layer for games, pricing, refresh history, errors, captchas, and metadata."""
 
 from __future__ import annotations
 
 from datetime import datetime
 from decimal import Decimal, ROUND_HALF_UP
+import hmac
 import json
 from pathlib import Path
 import sqlite3
@@ -29,15 +30,25 @@ CREATE TABLE IF NOT EXISTS games (
     systems_json TEXT NOT NULL DEFAULT '[]',
     system_types_json TEXT NOT NULL DEFAULT '[]',
     categories_json TEXT NOT NULL DEFAULT '[]',
+    game_categories_json TEXT NOT NULL DEFAULT '[]',
     publisher TEXT,
     developer TEXT,
     release_date TEXT,
     pretty_release_date TEXT,
     excerpt TEXT,
+    product_catalog_description TEXT,
     image_url TEXT,
     age_rating TEXT,
+    age_rating_value TEXT,
     players_from INTEGER,
     players_to INTEGER,
+    coop_play INTEGER,
+    players_from_system INTEGER,
+    players_to_system INTEGER,
+    players_from_local INTEGER,
+    players_to_local INTEGER,
+    players_from_online INTEGER,
+    players_to_online INTEGER,
     digital_version INTEGER,
     physical_version INTEGER,
     demo_available INTEGER,
@@ -72,9 +83,14 @@ CREATE TABLE IF NOT EXISTS games (
 
 CREATE INDEX IF NOT EXISTS idx_games_nsuid ON games(nsuid);
 CREATE INDEX IF NOT EXISTS idx_games_title ON games(title);
+CREATE INDEX IF NOT EXISTS idx_games_publisher ON games(publisher);
+CREATE INDEX IF NOT EXISTS idx_games_release_date ON games(release_date);
 CREATE INDEX IF NOT EXISTS idx_games_user_action ON games(user_action);
 CREATE INDEX IF NOT EXISTS idx_games_active_discount ON games(has_active_discount);
 CREATE INDEX IF NOT EXISTS idx_games_current_price ON games(current_price);
+CREATE INDEX IF NOT EXISTS idx_games_discount_percent ON games(discount_percent);
+CREATE INDEX IF NOT EXISTS idx_games_demo_available ON games(demo_available);
+CREATE INDEX IF NOT EXISTS idx_games_coop_play ON games(coop_play);
 CREATE INDEX IF NOT EXISTS idx_games_added_at ON games(added_at);
 
 CREATE TABLE IF NOT EXISTS refresh_runs (
@@ -95,12 +111,47 @@ CREATE TABLE IF NOT EXISTS refresh_runs (
     error_message TEXT
 );
 
+CREATE TABLE IF NOT EXISTS refresh_errors (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    run_id INTEGER,
+    created_at TEXT NOT NULL,
+    stage TEXT NOT NULL,
+    message TEXT NOT NULL,
+    details TEXT,
+    is_read INTEGER NOT NULL DEFAULT 0,
+    read_at TEXT,
+    FOREIGN KEY (run_id) REFERENCES refresh_runs(id) ON DELETE SET NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_refresh_errors_is_read ON refresh_errors(is_read, id DESC);
+
+CREATE TABLE IF NOT EXISTS captchas (
+    id TEXT PRIMARY KEY,
+    code TEXT NOT NULL,
+    expires_at TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS app_metadata (
     key TEXT PRIMARY KEY,
     value TEXT,
     updated_at TEXT NOT NULL
 );
 """
+
+# New columns added after v1.0 for safe in-place migration of existing databases.
+_MIGRATION_COLUMNS: dict[str, str] = {
+    "game_categories_json": "TEXT NOT NULL DEFAULT '[]'",
+    "product_catalog_description": "TEXT",
+    "age_rating_value": "TEXT",
+    "coop_play": "INTEGER",
+    "players_from_system": "INTEGER",
+    "players_to_system": "INTEGER",
+    "players_from_local": "INTEGER",
+    "players_to_local": "INTEGER",
+    "players_from_online": "INTEGER",
+    "players_to_online": "INTEGER",
+}
 
 
 def _decimal_to_float(value: Decimal | None) -> float | None:
@@ -116,7 +167,7 @@ def _bool_to_int(value: bool | None) -> int | None:
 
 
 class GameDatabase:
-    """Thread-safe-per-connection SQLite repository for Nintendo store games."""
+    """SQLite repository for Nintendo store games, pricing, errors, and web helpers."""
 
     def __init__(self, db_path: str | Path) -> None:
         self.db_path = Path(db_path)
@@ -139,6 +190,24 @@ class GameDatabase:
 
     def init_schema(self) -> None:
         with self._conn:
+            # First run CREATE TABLE / INDEX statements; on an older DB missing
+            # newly added columns, create indexes after migration below.
+            existing_tables = {
+                row[0]
+                for row in self._conn.execute(
+                    "SELECT name FROM sqlite_master WHERE type='table'"
+                ).fetchall()
+            }
+            if "games" in existing_tables:
+                existing_cols = {
+                    row["name"]
+                    for row in self._conn.execute("PRAGMA table_info(games)").fetchall()
+                }
+                for col_name, col_def in _MIGRATION_COLUMNS.items():
+                    if col_name not in existing_cols:
+                        self._conn.execute(
+                            f"ALTER TABLE games ADD COLUMN {col_name} {col_def}"
+                        )
             self._conn.executescript(SCHEMA_SQL)
 
     def upsert_games(
@@ -155,7 +224,6 @@ class GameDatabase:
         now_iso = format_utc_iso(now or utc_now())
         assert now_iso is not None
 
-        # Deduplicate within the batch keeping the last occurrence
         deduped: dict[str, GameRecord] = {game.fs_id: game for game in game_list}
         fs_ids = list(deduped.keys())
 
@@ -183,15 +251,25 @@ class GameDatabase:
                 json.dumps(game.systems, ensure_ascii=False),
                 json.dumps(game.system_types, ensure_ascii=False),
                 json.dumps(game.categories, ensure_ascii=False),
+                json.dumps(game.game_categories, ensure_ascii=False),
                 game.publisher,
                 game.developer,
                 game.release_date,
                 game.pretty_release_date,
                 game.excerpt,
+                game.product_catalog_description,
                 game.image_url,
                 game.age_rating,
+                game.age_rating_value,
                 game.players_from,
                 game.players_to,
+                _bool_to_int(game.coop_play),
+                game.players_from_system,
+                game.players_to_system,
+                game.players_from_local,
+                game.players_to_local,
+                game.players_from_online,
+                game.players_to_online,
                 _bool_to_int(game.digital_version),
                 _bool_to_int(game.physical_version),
                 _bool_to_int(game.demo_available),
@@ -209,8 +287,13 @@ class GameDatabase:
                 INSERT INTO games (
                     fs_id, title, nsuid, nsuids_json, url, game_type,
                     systems_json, system_types_json, categories_json,
-                    publisher, developer, release_date, pretty_release_date,
-                    excerpt, image_url, age_rating, players_from, players_to,
+                    game_categories_json, publisher, developer, release_date,
+                    pretty_release_date, excerpt, product_catalog_description,
+                    image_url, age_rating, age_rating_value,
+                    players_from, players_to, coop_play,
+                    players_from_system, players_to_system,
+                    players_from_local, players_to_local,
+                    players_from_online, players_to_online,
                     digital_version, physical_version, demo_available,
                     eshop_removed, source_change_date,
                     added_at, updated_at
@@ -219,7 +302,12 @@ class GameDatabase:
                     ?, ?, ?, ?, ?, ?,
                     ?, ?, ?,
                     ?, ?, ?, ?,
-                    ?, ?, ?, ?, ?,
+                    ?, ?, ?,
+                    ?, ?, ?,
+                    ?, ?, ?,
+                    ?, ?,
+                    ?, ?,
+                    ?, ?,
                     ?, ?, ?,
                     ?, ?,
                     ?, ?
@@ -233,15 +321,25 @@ class GameDatabase:
                     systems_json = excluded.systems_json,
                     system_types_json = excluded.system_types_json,
                     categories_json = excluded.categories_json,
+                    game_categories_json = excluded.game_categories_json,
                     publisher = excluded.publisher,
                     developer = excluded.developer,
                     release_date = excluded.release_date,
                     pretty_release_date = excluded.pretty_release_date,
                     excerpt = excluded.excerpt,
+                    product_catalog_description = excluded.product_catalog_description,
                     image_url = excluded.image_url,
                     age_rating = excluded.age_rating,
+                    age_rating_value = excluded.age_rating_value,
                     players_from = excluded.players_from,
                     players_to = excluded.players_to,
+                    coop_play = excluded.coop_play,
+                    players_from_system = excluded.players_from_system,
+                    players_to_system = excluded.players_to_system,
+                    players_from_local = excluded.players_from_local,
+                    players_to_local = excluded.players_to_local,
+                    players_from_online = excluded.players_from_online,
+                    players_to_online = excluded.players_to_online,
                     digital_version = excluded.digital_version,
                     physical_version = excluded.physical_version,
                     demo_available = excluded.demo_available,
@@ -480,6 +578,120 @@ class GameDatabase:
                 finished_iso,
             )
 
+    def record_refresh_error(
+        self,
+        *,
+        run_id: int | None,
+        stage: str,
+        message: str,
+        details: str | None = None,
+        created_at: datetime | None = None,
+    ) -> int:
+        """Store a refresh error record that can be reviewed and marked as read in the web UI."""
+        created_iso = format_utc_iso(created_at or utc_now())
+        assert created_iso is not None
+        with self._conn:
+            cursor = self._conn.execute(
+                """
+                INSERT INTO refresh_errors (run_id, created_at, stage, message, details, is_read)
+                VALUES (?, ?, ?, ?, ?, 0)
+                """,
+                (run_id, created_iso, stage, message, details),
+            )
+            return int(cursor.lastrowid)
+
+    def get_refresh_errors(
+        self, *, unread_only: bool = False, limit: int = 100
+    ) -> list[dict[str, Any]]:
+        """Return stored refresh errors ordered newest first."""
+        where_sql = "WHERE is_read = 0" if unread_only else ""
+        rows = self._conn.execute(
+            f"""
+            SELECT e.*, r.trigger_type, r.status AS run_status
+            FROM refresh_errors e
+            LEFT JOIN refresh_runs r ON r.id = e.run_id
+            {where_sql}
+            ORDER BY e.is_read ASC, e.id DESC
+            LIMIT ?
+            """,
+            (max(1, limit),),
+        ).fetchall()
+        return [dict(row) for row in rows]
+
+    def count_unread_errors(self) -> int:
+        return int(
+            self._conn.execute(
+                "SELECT COUNT(*) FROM refresh_errors WHERE is_read = 0"
+            ).fetchone()[0]
+        )
+
+    def mark_error_read(self, error_id: int, now: datetime | None = None) -> bool:
+        now_iso = format_utc_iso(now or utc_now())
+        assert now_iso is not None
+        with self._conn:
+            cursor = self._conn.execute(
+                """
+                UPDATE refresh_errors
+                SET is_read = 1, read_at = COALESCE(read_at, ?)
+                WHERE id = ?
+                """,
+                (now_iso, error_id),
+            )
+        return cursor.rowcount > 0
+
+    def mark_all_errors_read(self, now: datetime | None = None) -> int:
+        now_iso = format_utc_iso(now or utc_now())
+        assert now_iso is not None
+        with self._conn:
+            cursor = self._conn.execute(
+                """
+                UPDATE refresh_errors
+                SET is_read = 1, read_at = ?
+                WHERE is_read = 0
+                """,
+                (now_iso,),
+            )
+        return cursor.rowcount
+
+    # --- Captcha persistence (shared across gunicorn workers) ---
+
+    def create_captcha(
+        self, captcha_id: str, code: str, expires_at: datetime, now: datetime | None = None
+    ) -> None:
+        now_iso = format_utc_iso(now or utc_now())
+        expires_iso = format_utc_iso(expires_at)
+        assert now_iso is not None and expires_iso is not None
+        with self._conn:
+            # Opportunistically purge expired captchas
+            self._conn.execute("DELETE FROM captchas WHERE expires_at <= ?", (now_iso,))
+            self._conn.execute(
+                """
+                INSERT OR REPLACE INTO captchas (id, code, expires_at, created_at)
+                VALUES (?, ?, ?, ?)
+                """,
+                (captcha_id, code, expires_iso, now_iso),
+            )
+
+    def verify_and_consume_captcha(
+        self, captcha_id: str | None, submitted_code: str | None, now: datetime | None = None
+    ) -> bool:
+        """Verify captcha case-insensitively and delete it immediately (single use)."""
+        if not captcha_id or not submitted_code:
+            return False
+        now_iso = format_utc_iso(now or utc_now())
+        assert now_iso is not None
+        with self._conn:
+            row = self._conn.execute(
+                "SELECT code, expires_at FROM captchas WHERE id = ?", (captcha_id,)
+            ).fetchone()
+            self._conn.execute("DELETE FROM captchas WHERE id = ?", (captcha_id,))
+        if row is None or row["expires_at"] <= now_iso:
+            return False
+        return hmac.compare_digest(
+            str(row["code"]).strip().upper(),
+            str(submitted_code).strip().upper(),
+        )
+
     def _set_metadata_conn(self, key: str, value: str | None, updated_at: str) -> None:
         self._conn.execute(
             """
@@ -530,10 +742,7 @@ class GameDatabase:
     def set_user_action(
         self, identifier: str, action: UserAction | None, now: datetime | None = None
     ) -> dict[str, Any] | None:
-        """Set or clear user_action for a game identified by fs_id or nsuid.
-
-        Returns the updated game row, or None if no matching game exists.
-        """
+        """Set or clear user_action for a game identified by fs_id or nsuid."""
         game = self.get_game(identifier)
         if game is None:
             return None
@@ -555,6 +764,169 @@ class GameDatabase:
             )
         return self.get_game(game["fs_id"])
 
+    def get_filter_options(self) -> dict[str, list[str]]:
+        """Return distinct sorted values for system_names_txt and game_category."""
+        system_rows = self._conn.execute(
+            """
+            SELECT DISTINCT j.value AS val
+            FROM games, json_each(games.systems_json) AS j
+            WHERE j.value IS NOT NULL AND TRIM(j.value) != ''
+            """
+        ).fetchall()
+        systems = sorted(
+            {str(row["val"]).strip() for row in system_rows},
+            key=lambda s: (
+                0 if s == "Nintendo Switch 2" else 1 if s == "Nintendo Switch" else 2,
+                s.lower(),
+            ),
+        )
+
+        # Prefer game_categories_json; fall back to splitting categories_json for older rows.
+        genre_rows = self._conn.execute(
+            """
+            SELECT DISTINCT LOWER(TRIM(j.value)) AS val
+            FROM games, json_each(
+                CASE
+                    WHEN games.game_categories_json IS NOT NULL
+                         AND games.game_categories_json != '[]'
+                    THEN games.game_categories_json
+                    ELSE games.categories_json
+                END
+            ) AS j
+            WHERE j.value IS NOT NULL AND TRIM(j.value) != ''
+            """
+        ).fetchall()
+        genres_set: set[str] = set()
+        for row in genre_rows:
+            for part in str(row["val"]).split(","):
+                cleaned = part.strip()
+                if cleaned:
+                    genres_set.add(cleaned)
+        genres = sorted(genres_set)
+
+        return {"systems": systems, "genres": genres}
+
+    def search_games(
+        self,
+        *,
+        search: str | None = None,
+        systems: list[str] | None = None,
+        genres: list[str] | None = None,
+        discounted_only: bool = False,
+        coop_only: bool = False,
+        local_multiplayer_only: bool = False,
+        demo_only: bool = False,
+        actions: list[str] | None = None,
+        sort: str = "discount_desc",
+        page: int = 1,
+        page_size: int = 25,
+    ) -> tuple[list[dict[str, Any]], int]:
+        """Filter, sort, and paginate games for the web UI.
+
+        Returns (rows, total_matching_count).
+        """
+        clauses: list[str] = []
+        params: list[Any] = []
+
+        if search and search.strip():
+            pattern = f"%{search.strip().lower()}%"
+            clauses.append(
+                "(LOWER(games.title) LIKE ? OR LOWER(COALESCE(games.publisher, '')) LIKE ?)"
+            )
+            params.extend([pattern, pattern])
+
+        if systems is not None:
+            clean_systems = [s.strip() for s in systems if s.strip()]
+            if not clean_systems:
+                return [], 0
+            placeholders = ",".join("?" for _ in clean_systems)
+            clauses.append(
+                f"EXISTS (SELECT 1 FROM json_each(games.systems_json) AS s WHERE s.value IN ({placeholders}))"
+            )
+            params.extend(clean_systems)
+
+        if genres:
+            clean_genres = [g.strip().lower() for g in genres if g.strip()]
+            if clean_genres:
+                placeholders = ",".join("?" for _ in clean_genres)
+                clauses.append(
+                    f"""EXISTS (
+                        SELECT 1 FROM json_each(
+                            CASE
+                                WHEN games.game_categories_json IS NOT NULL
+                                     AND games.game_categories_json != '[]'
+                                THEN games.game_categories_json
+                                ELSE games.categories_json
+                            END
+                        ) AS g
+                        WHERE LOWER(TRIM(g.value)) IN ({placeholders})
+                    )"""
+                )
+                params.extend(clean_genres)
+
+        if discounted_only:
+            clauses.append("games.has_active_discount = 1")
+
+        if coop_only:
+            clauses.append("games.coop_play = 1")
+
+        if local_multiplayer_only:
+            clauses.append(
+                "(games.players_from_local IS NOT NULL AND games.players_to_local IS NOT NULL)"
+            )
+
+        if demo_only:
+            clauses.append("games.demo_available = 1")
+
+        if actions is not None:
+            include_none = False
+            concrete_actions: list[str] = []
+            for raw_action in actions:
+                token = raw_action.strip().lower()
+                if token in {"none", "unset", "no_action", "no action", ""}:
+                    include_none = True
+                else:
+                    parsed = UserAction.parse(raw_action)
+                    concrete_actions.append(parsed.value)
+
+            action_parts: list[str] = []
+            if concrete_actions:
+                placeholders = ",".join("?" for _ in concrete_actions)
+                action_parts.append(f"games.user_action IN ({placeholders})")
+                params.extend(concrete_actions)
+            if include_none:
+                action_parts.append("games.user_action IS NULL")
+            if not action_parts:
+                return [], 0
+            clauses.append(f"({' OR '.join(action_parts)})")
+
+        where_sql = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+
+        order_map = {
+            "discount_desc": "games.has_active_discount DESC, COALESCE(games.discount_percent, -1) DESC, games.title COLLATE NOCASE ASC",
+            "price_asc": "(games.current_price IS NULL) ASC, games.current_price ASC, games.title COLLATE NOCASE ASC",
+            "price_desc": "(games.current_price IS NULL) ASC, games.current_price DESC, games.title COLLATE NOCASE ASC",
+            "date_desc": "(games.release_date IS NULL OR games.release_date = '') ASC, games.release_date DESC, games.title COLLATE NOCASE ASC",
+            "date_asc": "(games.release_date IS NULL OR games.release_date = '') ASC, games.release_date ASC, games.title COLLATE NOCASE ASC",
+        }
+        order_sql = order_map.get(sort, order_map["discount_desc"])
+
+        safe_page_size = max(1, min(200, int(page_size)))
+        safe_page = max(1, int(page))
+        offset = (safe_page - 1) * safe_page_size
+
+        total = int(
+            self._conn.execute(
+                f"SELECT COUNT(*) FROM games {where_sql}", params
+            ).fetchone()[0]
+        )
+
+        rows = self._conn.execute(
+            f"SELECT games.* FROM games {where_sql} ORDER BY {order_sql} LIMIT ? OFFSET ?",
+            [*params, safe_page_size, offset],
+        ).fetchall()
+        return [dict(row) for row in rows], total
+
     def query_games(
         self,
         *,
@@ -565,7 +937,7 @@ class GameDatabase:
         limit: int = 25,
         order_by: str = "title",
     ) -> list[dict[str, Any]]:
-        """Query stored games with optional filters."""
+        """Query stored games with optional filters (CLI helper)."""
         clauses: list[str] = []
         params: list[Any] = []
 
@@ -622,6 +994,7 @@ class GameDatabase:
             "games_with_nsuid": with_nsuid,
             "games_with_price": with_price,
             "games_on_sale": on_sale,
+            "unread_errors": self.count_unread_errors(),
             "actions": actions,
             "last_refresh_at": self.get_metadata("last_refresh_at"),
             "last_refresh_status": self.get_metadata("last_refresh_status"),

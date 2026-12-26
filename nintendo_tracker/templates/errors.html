@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="csrf-token" content="{{ csrf_token }}">
+  <title>Refresh Errors — LibraryTracker</title>
+  <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='img/favicon.svg') }}">
+  <meta name="description" content="Review and acknowledge Nintendo store refresh errors.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/styles.css') }}">
+</head>
+<body>
+  <header class="site-header">
+    <div class="header-inner">
+      <div class="header-left">
+        <a href="{{ url_for('library') }}" class="brand">
+          <span class="brand-mark" aria-hidden="true">LT</span>
+          <span>LibraryTracker</span>
+        </a>
+        <nav class="main-nav" aria-label="Primary navigation">
+          <a href="{{ url_for('library') }}" class="nav-link {% if active_nav == 'library' %}active{% endif %}">Library</a>
+          <a href="{{ url_for('errors_page') }}" class="nav-link {% if active_nav == 'errors' %}active{% endif %}">
+            Errors
+            <span class="badge-count {% if not unread_errors %}hidden{% endif %}" id="nav-unread-badge">{{ unread_errors }}</span>
+          </a>
+        </nav>
+      </div>
+
+      <div class="header-right">
+        <div class="refresh-chip" title="Last refresh timestamp (UTC: {{ last_refresh_at or 'Never' }})">
+          <span class="refresh-dot {{ last_refresh_status or 'none' }}" aria-hidden="true"></span>
+          <span>Last refresh: <strong id="last-refresh-value" data-iso="{{ last_refresh_at or '' }}">{{ last_refresh_at or 'Never' }}</strong></span>
+        </div>
+        <div class="user-menu">
+          <span class="user-label">{{ username }}</span>
+          <form method="post" action="{{ url_for('logout') }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <button type="submit" class="btn btn-sm btn-ghost">Sign Out</button>
+          </form>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <main class="page-shell errors-shell">
+    <div class="toolbar">
+      <div class="toolbar-left">
+        <h1 class="page-title">Refresh Errors</h1>
+        <span class="results-meta" id="errors-summary">Loading...</span>
+      </div>
+      <div class="toolbar-right">
+        <label class="check-item">
+          <input type="checkbox" id="unread-only-toggle">
+          <span>Unread only</span>
+        </label>
+        <button type="button" class="btn btn-primary btn-sm" id="mark-all-read-btn" disabled>
+          Mark all as read
+        </button>
+      </div>
+    </div>
+
+    <section class="errors-list" id="errors-list" aria-live="polite"></section>
+  </main>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <script>
+    window.ERRORS_BOOT = {
+      csrfToken: {{ csrf_token | tojson }}
+    };
+  </script>
+  <script src="{{ url_for('static', filename='js/errors.js') }}" defer></script>
+</body>
+</html>

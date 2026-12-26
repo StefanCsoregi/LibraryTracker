@@ -180,6 +180,16 @@ def _cmd_set_action(config: AppConfig, args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_web(config: AppConfig, args: argparse.Namespace) -> int:
+    from .web import create_app
+
+    app = create_app(config=config)
+    host = args.host or config.web.host
+    port = args.port or config.web.port
+    app.run(host=host, port=port, debug=args.debug, threaded=True)
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="nintendo-tracker",
@@ -195,6 +205,11 @@ def build_parser() -> argparse.ArgumentParser:
     subparsers = parser.add_subparsers(dest="command", required=True)
 
     subparsers.add_parser("daemon", help="Run the recurring daily refresh scheduler")
+
+    web_parser = subparsers.add_parser("web", help="Run the web interface (development server)")
+    web_parser.add_argument("--host", default=None, help="Bind host (default from config.yaml)")
+    web_parser.add_argument("--port", type=int, default=None, help="Bind port (default from config.yaml)")
+    web_parser.add_argument("--debug", action="store_true", help="Enable Flask debug mode")
 
     run_once_parser = subparsers.add_parser(
         "run-once", help="Run a single store refresh immediately"
@@ -263,6 +278,7 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     handlers = {
         "daemon": _cmd_daemon,
+        "web": _cmd_web,
         "run-once": _cmd_run_once,
         "status": _cmd_status,
         "history": _cmd_history,

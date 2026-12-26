@@ -50,6 +50,34 @@ def _select_primary_nsuid(nsuids: list[str]) -> str | None:
     return nsuids[0]
 
 
+def _parse_game_categories(value: Any) -> list[str]:
+    """Split comma-separated game_category entries into a deduplicated ordered list."""
+    raw_items = _as_str_list(value)
+    result: list[str] = []
+    seen: set[str] = set()
+    for item in raw_items:
+        for part in item.split(","):
+            cleaned = part.strip()
+            if not cleaned:
+                continue
+            key = cleaned.lower()
+            if key not in seen:
+                seen.add(key)
+                result.append(cleaned)
+    return result
+
+
+def _parse_optional_int(value: Any) -> int | None:
+    if value is None or isinstance(value, bool):
+        return None
+    if isinstance(value, (int, float)):
+        return int(value)
+    try:
+        return int(str(value).strip())
+    except ValueError:
+        return None
+
+
 def parse_game_doc(doc: dict[str, Any]) -> GameRecord | None:
     """Convert a single Solr document from searching.nintendo-europe.com into a GameRecord."""
     fs_id_raw = doc.get("fs_id")
@@ -66,8 +94,13 @@ def parse_game_doc(doc: dict[str, Any]) -> GameRecord | None:
         or doc.get("image_url_h16x9_s")
     )
 
-    players_from = doc.get("players_from")
-    players_to = doc.get("players_to")
+    game_categories = _parse_game_categories(doc.get("game_category"))
+    pretty_categories = _as_str_list(doc.get("pretty_game_categories_txt"))
+    if not game_categories and pretty_categories:
+        game_categories = [c.lower() for c in pretty_categories]
+
+    catalog_desc_raw = doc.get("product_catalog_description_s")
+    age_rating_val_raw = doc.get("age_rating_value")
 
     return GameRecord(
         fs_id=str(fs_id_raw).strip(),
@@ -78,16 +111,28 @@ def parse_game_doc(doc: dict[str, Any]) -> GameRecord | None:
         game_type=str(doc["type"]).strip() if doc.get("type") else None,
         systems=_as_str_list(doc.get("system_names_txt")),
         system_types=_as_str_list(doc.get("system_type")),
-        categories=_as_str_list(doc.get("pretty_game_categories_txt") or doc.get("game_categories_txt")),
+        categories=pretty_categories or _as_str_list(doc.get("game_categories_txt")),
+        game_categories=game_categories,
         publisher=str(doc["publisher"]).strip() if doc.get("publisher") else None,
         developer=str(doc["developer"]).strip() if doc.get("developer") else None,
         release_date=str(doc["date_from"]).strip() if doc.get("date_from") else None,
         pretty_release_date=str(doc["pretty_date_s"]).strip() if doc.get("pretty_date_s") else None,
         excerpt=str(doc["excerpt"]).strip() if doc.get("excerpt") else None,
+        product_catalog_description=(
+            str(catalog_desc_raw).strip() if catalog_desc_raw else None
+        ),
         image_url=str(image_url).strip() if image_url else None,
         age_rating=str(doc["pretty_agerating_s"]).strip() if doc.get("pretty_agerating_s") else None,
-        players_from=int(players_from) if isinstance(players_from, (int, float)) else None,
-        players_to=int(players_to) if isinstance(players_to, (int, float)) else None,
+        age_rating_value=str(age_rating_val_raw).strip() if age_rating_val_raw not in (None, "") else None,
+        players_from=_parse_optional_int(doc.get("players_from")),
+        players_to=_parse_optional_int(doc.get("players_to")),
+        coop_play=bool(doc["coop_play_b"]) if "coop_play_b" in doc else None,
+        players_from_system=_parse_optional_int(doc.get("players_from_system_i")),
+        players_to_system=_parse_optional_int(doc.get("players_to_system_i")),
+        players_from_local=_parse_optional_int(doc.get("players_from_local_i")),
+        players_to_local=_parse_optional_int(doc.get("players_to_local_i")),
+        players_from_online=_parse_optional_int(doc.get("players_from_online_i")),
+        players_to_online=_parse_optional_int(doc.get("players_to_online_i")),
         digital_version=bool(doc["digital_version_b"]) if "digital_version_b" in doc else None,
         physical_version=bool(doc["physical_version_b"]) if "physical_version_b" in doc else None,
         demo_available=bool(doc["demo_availability"]) if "demo_availability" in doc else None,

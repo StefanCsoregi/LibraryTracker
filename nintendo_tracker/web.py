@@ -1,0 +1,551 @@
+"""Flask web application for browsing, filtering, sorting, and managing the Nintendo library."""
+
+from __future__ import annotations
+
+from datetime import datetime, timedelta, timezone
+from functools import wraps
+import hmac
+import json
+import os
+from pathlib import Path
+import secrets
+from typing import Any, Callable
+
+from flask import (
+    Flask,
+    Response,
+    g,
+    jsonify,
+    redirect,
+    render_template,
+    request,
+    session,
+    url_for,
+)
+
+from .captcha import generate_captcha_code, render_captcha_svg
+from .config import AppConfig, load_config
+from .database import GameDatabase
+from .models import UserAction, utc_now
+
+_DEFAULT_SYSTEMS = ["Nintendo Switch 2", "Nintendo Switch"]
+_DEFAULT_ACTIONS = ["Liked", "Neutral", "No action"]
+_ALL_FILTER_ACTIONS = ["Liked", "Neutral", "No action", "Bought", "Disliked"]
+_SORT_OPTIONS = [
+    ("discount_desc", "Discount % (highest)"),
+    ("price_asc", "Price (lowest)"),
+    ("price_desc", "Price (highest)"),
+    ("date_desc", "Date (newest)"),
+    ("date_asc", "Date (oldest)"),
+]
+
+
+def _load_or_create_secret_key(config: AppConfig) -> str:
+    if config.web.secret_key:
+        return config.web.secret_key
+    key_file = config.database.path.parent / ".secret_key"
+    key_file.parent.mkdir(parents=True, exist_ok=True)
+    if key_file.exists():
+        stored = key_file.read_text(encoding="utf-8").strip()
+        if stored:
+            return stored
+    generated = secrets.token_hex(32)
+    key_file.write_text(generated, encoding="utf-8")
+    try:
+        os.chmod(key_file, 0o600)
+    except OSError:
+        pass
+    return generated
+
+
+def _safe_json_list(raw: Any) -> list[str]:
+    if not raw:
+        return []
+    try:
+        data = json.loads(raw)
+        if isinstance(data, list):
+            return [str(x).strip() for x in data if str(x).strip()]
+    except (TypeError, ValueError):
+        pass
+    return []
+
+
+def _format_player_range(p_from: int | None, p_to: int | None) -> str | None:
+    if p_from is None and p_to is None:
+        return None
+    if p_from is not None and p_to is not None:
+        if p_from == p_to:
+            return f"{p_from}"
+        return f"{p_from}-{p_to}"
+    val = p_from if p_from is not None else p_to
+    return f"{val}"
+
+
+def _build_store_url(raw_url: str | None, base_url: str) -> str:
+    if not raw_url:
+        return base_url
+    cleaned = raw_url.strip()
+    if cleaned.startswith(("https://", "http://")):
+        return cleaned
+    if not cleaned.startswith("/"):
+        cleaned = "/" + cleaned
+    return f"{base_url}{cleaned}"
+
+
+def _serialize_game(row: dict[str, Any], store_base_url: str) -> dict[str, Any]:
+    systems = _safe_json_list(row.get("systems_json"))
+    raw_game_cats = _safe_json_list(row.get("game_categories_json"))
+    pretty_cats = _safe_json_list(row.get("categories_json"))
+
+    # Display categories derived from game_category field (split cleanly on commas)
+    display_cats: list[str] = []
+    seen: set[str] = set()
+    source_cats = raw_game_cats if raw_game_cats else pretty_cats
+    for entry in source_cats:
+        for part in entry.split(","):
+            cleaned = part.strip()
+            if cleaned and cleaned.lower() not in seen:
+                seen.add(cleaned.lower())
+                display_cats.append(cleaned)
+
+    single_range = _format_player_range(
+        row.get("players_from_system"), row.get("players_to_system")
+    )
+    local_range = _format_player_range(
+        row.get("players_from_local"), row.get("players_to_local")
+    )
+    online_range = _format_player_range(
+        row.get("players_from_online"), row.get("players_to_online")
+    )
+
+    age_val = row.get("age_rating_value")
+    pegi_text = f"PEGI {age_val}" if age_val not in (None, "") else None
+
+    description = row.get("product_catalog_description") or row.get("excerpt") or ""
+    has_discount = bool(row.get("has_active_discount")) and row.get("discount_price") is not None
+
+    return {
+        "fs_id": row["fs_id"],
+        "nsuid": row.get("nsuid"),
+        "title": row["title"],
+        "image_url": row.get("image_url"),
+        "store_url": _build_store_url(row.get("url"), store_base_url),
+        "systems": systems,
+        "has_switch_2": "Nintendo Switch 2" in systems,
+        "launch_date": row.get("pretty_release_date"),
+        "release_date_iso": row.get("release_date"),
+        "categories": display_cats,
+        "description": description,
+        "publisher": row.get("publisher"),
+        "pegi": pegi_text,
+        "age_rating_value": age_val,
+        "coop_play": bool(row.get("coop_play")),
+        "single_system": f"Single System ({single_range})" if single_range else None,
+        "local_wireless": f"Local Wireless ({local_range})" if local_range else None,
+        "online": f"Online ({online_range})" if online_range else None,
+        "demo_available": bool(row.get("demo_available")),
+        "price_currency": row.get("price_currency") or "EUR",
+        "sales_status": row.get("sales_status"),
+        "regular_price": row.get("regular_price"),
+        "discount_price": row.get("discount_price") if has_discount else None,
+        "discount_percent": row.get("discount_percent") if has_discount else None,
+        "discount_end_at": row.get("discount_end_at") if has_discount else None,
+        "has_active_discount": has_discount,
+        "current_price": row.get("current_price"),
+        "added_at": row.get("added_at"),
+        "user_action": row.get("user_action"),
+        "user_action_updated_at": row.get("user_action_updated_at"),
+    }
+
+
+def _ensure_csrf_token() -> str:
+    token = session.get("csrf_token")
+    if not token:
+        token = secrets.token_urlsafe(32)
+        session["csrf_token"] = token
+    return token
+
+
+def _validate_csrf() -> bool:
+    expected = session.get("csrf_token")
+    if not expected:
+        return False
+    submitted = (
+        request.headers.get("X-CSRF-Token")
+        or request.form.get("csrf_token")
+        or (request.get_json(silent=True) or {}).get("csrf_token")
+    )
+    if not submitted:
+        return False
+    return hmac.compare_digest(str(expected), str(submitted))
+
+
+def _issue_captcha(db: GameDatabase, config: AppConfig) -> str:
+    captcha_id = secrets.token_urlsafe(24)
+    code = generate_captcha_code(config.web.captcha_length)
+    expires_at = utc_now() + timedelta(seconds=config.web.captcha_ttl_seconds)
+    db.create_captcha(captcha_id, code, expires_at=expires_at)
+    session["captcha_id"] = captcha_id
+    return code
+
+
+def create_app(
+    config_path: str | Path | None = None,
+    config: AppConfig | None = None,
+) -> Flask:
+    """Create and configure the Flask web application."""
+    if config is None:
+        resolved_path = config_path or os.environ.get("NINTENDO_TRACKER_CONFIG") or "config.yaml"
+        app_config = load_config(resolved_path)
+    else:
+        app_config = config
+
+    pkg_dir = Path(__file__).resolve().parent
+    app = Flask(
+        __name__,
+        template_folder=str(pkg_dir / "templates"),
+        static_folder=str(pkg_dir / "static"),
+    )
+    app.config["APP_CONFIG"] = app_config
+    app.secret_key = _load_or_create_secret_key(app_config)
+    app.config.update(
+        SESSION_COOKIE_HTTPONLY=True,
+        SESSION_COOKIE_SAMESITE="Lax",
+        SESSION_COOKIE_SECURE=app_config.web.secure_cookie,
+        PERMANENT_SESSION_LIFETIME=timedelta(hours=app_config.web.session_lifetime_hours),
+    )
+
+    def get_db() -> GameDatabase:
+        if "db" not in g:
+            g.db = GameDatabase(app_config.database.path)
+        return g.db
+
+    @app.teardown_appcontext
+    def close_db(_exc: BaseException | None) -> None:
+        db = g.pop("db", None)
+        if db is not None:
+            db.close()
+
+    @app.after_request
+    def add_security_headers(response: Response) -> Response:
+        response.headers.setdefault("X-Content-Type-Options", "nosniff")
+        response.headers.setdefault("X-Frame-Options", "DENY")
+        response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+        return response
+
+    def login_required(view: Callable[..., Any]) -> Callable[..., Any]:
+        @wraps(view)
+        def wrapped(*args: Any, **kwargs: Any) -> Any:
+            if not session.get("authenticated"):
+                if request.path.startswith("/api/"):
+                    return jsonify({"error": "Authentication required."}), 401
+                return redirect(url_for("login", next=request.full_path.rstrip("?")))
+            return view(*args, **kwargs)
+
+        return wrapped
+
+    @app.get("/health")
+    def health() -> Response:
+        db = get_db()
+        return jsonify(
+            {
+                "status": "ok",
+                "games": db.count_games(),
+                "last_refresh_at": db.get_last_refresh_at(),
+            }
+        )
+
+    @app.get("/captcha.svg")
+    def captcha_image() -> Response:
+        db = get_db()
+        code = _issue_captcha(db, app_config)
+        svg = render_captcha_svg(code)
+        resp = Response(svg, mimetype="image/svg+xml")
+        resp.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
+        resp.headers["Pragma"] = "no-cache"
+        return resp
+
+    @app.route("/login", methods=["GET", "POST"])
+    def login() -> Any:
+        if session.get("authenticated"):
+            return redirect(url_for("library"))
+
+        error: str | None = None
+        username_value = ""
+        csrf_token = _ensure_csrf_token()
+        next_url = request.args.get("next") or request.form.get("next") or ""
+        if not next_url.startswith("/") or next_url.startswith("//"):
+            next_url = url_for("library")
+
+        if request.method == "POST":
+            db = get_db()
+            username_value = request.form.get("username", "").strip()
+            password_value = request.form.get("password", "")
+            captcha_value = request.form.get("captcha", "").strip()
+            captcha_id = session.pop("captcha_id", None)
+
+            if not _validate_csrf():
+                error = "Your session expired. Please try again."
+            elif not db.verify_and_consume_captcha(captcha_id, captcha_value):
+                error = "Invalid or expired captcha code. Please try again."
+            else:
+                user_ok = hmac.compare_digest(
+                    username_value, app_config.web.auth.username
+                )
+                pass_ok = hmac.compare_digest(
+                    password_value, app_config.web.auth.password
+                )
+                if user_ok and pass_ok:
+                    session.clear()
+                    session.permanent = True
+                    session["authenticated"] = True
+                    session["username"] = username_value
+                    session["csrf_token"] = secrets.token_urlsafe(32)
+                    return redirect(next_url)
+                error = "Invalid username or password."
+
+        return render_template(
+            "login.html",
+            error=error,
+            username=username_value,
+            csrf_token=csrf_token,
+            next_url=next_url,
+            captcha_ts=int(datetime.now(timezone.utc).timestamp() * 1000),
+        )
+
+    @app.post("/logout")
+    @login_required
+    def logout() -> Any:
+        if not _validate_csrf():
+            return jsonify({"error": "Invalid CSRF token."}), 403
+        session.clear()
+        return redirect(url_for("login"))
+
+    @app.get("/")
+    @login_required
+    def library() -> str:
+        db = get_db()
+        stats = db.get_stats()
+        filter_options = db.get_filter_options()
+        return render_template(
+            "library.html",
+            username=session.get("username", ""),
+            csrf_token=_ensure_csrf_token(),
+            last_refresh_at=stats["last_refresh_at"],
+            last_refresh_status=stats["last_refresh_status"],
+            unread_errors=stats["unread_errors"],
+            total_library_games=stats["total_games"],
+            page_size=app_config.web.page_size,
+            systems=filter_options["systems"],
+            genres=filter_options["genres"],
+            default_systems=_DEFAULT_SYSTEMS,
+            all_actions=_ALL_FILTER_ACTIONS,
+            default_actions=_DEFAULT_ACTIONS,
+            sort_options=_SORT_OPTIONS,
+            active_nav="library",
+        )
+
+    @app.get("/errors")
+    @login_required
+    def errors_page() -> str:
+        db = get_db()
+        stats = db.get_stats()
+        return render_template(
+            "errors.html",
+            username=session.get("username", ""),
+            csrf_token=_ensure_csrf_token(),
+            last_refresh_at=stats["last_refresh_at"],
+            last_refresh_status=stats["last_refresh_status"],
+            unread_errors=stats["unread_errors"],
+            total_library_games=stats["total_games"],
+            active_nav="errors",
+        )
+
+    @app.get("/api/filters")
+    @login_required
+    def api_filters() -> Response:
+        db = get_db()
+        opts = db.get_filter_options()
+        return jsonify(
+            {
+                "systems": opts["systems"],
+                "genres": opts["genres"],
+                "default_systems": _DEFAULT_SYSTEMS,
+                "all_actions": _ALL_FILTER_ACTIONS,
+                "default_actions": _DEFAULT_ACTIONS,
+            }
+        )
+
+    @app.get("/api/games")
+    @login_required
+    def api_games() -> Response:
+        db = get_db()
+
+        def _get_list_param(name: str, default: list[str] | None) -> list[str] | None:
+            # Explicit empty marker `systems_set=1` lets the client represent "0 checked".
+            if name in request.args:
+                return request.args.getlist(name)
+            if request.args.get(f"{name}_explicit") == "1":
+                return []
+            return default
+
+        search = request.args.get("q", "").strip()
+        systems = _get_list_param("systems", _DEFAULT_SYSTEMS)
+        genres = _get_list_param("genres", None)
+        actions = _get_list_param("actions", _DEFAULT_ACTIONS)
+
+        discounted_only = request.args.get("discounted") in {"1", "true", "on"}
+        coop_only = request.args.get("coop") in {"1", "true", "on"}
+        local_mp_only = request.args.get("local_mp") in {"1", "true", "on"}
+        demo_only = request.args.get("demo") in {"1", "true", "on"}
+
+        sort = request.args.get("sort", "discount_desc").strip()
+        valid_sorts = {key for key, _ in _SORT_OPTIONS}
+        if sort not in valid_sorts:
+            sort = "discount_desc"
+
+        try:
+            page = max(1, int(request.args.get("page", "1")))
+        except ValueError:
+            page = 1
+
+        try:
+            page_size = int(request.args.get("page_size", str(app_config.web.page_size)))
+        except ValueError:
+            page_size = app_config.web.page_size
+        page_size = max(1, min(200, page_size))
+
+        # Validate actions gracefully before querying
+        try:
+            rows, total = db.search_games(
+                search=search or None,
+                systems=systems,
+                genres=genres,
+                discounted_only=discounted_only,
+                coop_only=coop_only,
+                local_multiplayer_only=local_mp_only,
+                demo_only=demo_only,
+                actions=actions,
+                sort=sort,
+                page=page,
+                page_size=page_size,
+            )
+        except ValueError as exc:
+            return jsonify({"error": str(exc)}), 400
+
+        total_pages = max(1, (total + page_size - 1) // page_size) if total > 0 else 1
+        if page > total_pages and total > 0:
+            page = total_pages
+            rows, total = db.search_games(
+                search=search or None,
+                systems=systems,
+                genres=genres,
+                discounted_only=discounted_only,
+                coop_only=coop_only,
+                local_multiplayer_only=local_mp_only,
+                demo_only=demo_only,
+                actions=actions,
+                sort=sort,
+                page=page,
+                page_size=page_size,
+            )
+
+        serialized = [_serialize_game(row, app_config.web.store_base_url) for row in rows]
+        return jsonify(
+            {
+                "games": serialized,
+                "total": total,
+                "page": page,
+                "page_size": page_size,
+                "total_pages": total_pages,
+                "sort": sort,
+                "last_refresh_at": db.get_last_refresh_at(),
+                "unread_errors": db.count_unread_errors(),
+            }
+        )
+
+    @app.post("/api/games/<fs_id>/action")
+    @login_required
+    def api_set_action(fs_id: str) -> Any:
+        if not _validate_csrf():
+            return jsonify({"error": "Invalid CSRF token."}), 403
+
+        payload = request.get_json(silent=True) or {}
+        raw_action = payload.get("action")
+
+        parsed: UserAction | None
+        if raw_action is None or str(raw_action).strip().lower() in {
+            "",
+            "none",
+            "clear",
+            "unset",
+        }:
+            parsed = None
+        else:
+            try:
+                parsed = UserAction.parse(str(raw_action))
+            except ValueError as exc:
+                return jsonify({"error": str(exc)}), 400
+
+        db = get_db()
+        updated = db.set_user_action(fs_id, parsed)
+        if updated is None:
+            return jsonify({"error": "Game not found."}), 404
+
+        return jsonify(
+            {
+                "fs_id": updated["fs_id"],
+                "user_action": updated["user_action"],
+                "user_action_updated_at": updated["user_action_updated_at"],
+            }
+        )
+
+    @app.get("/api/errors")
+    @login_required
+    def api_errors() -> Response:
+        db = get_db()
+        unread_only = request.args.get("unread_only") in {"1", "true"}
+        try:
+            limit = max(1, min(500, int(request.args.get("limit", "200"))))
+        except ValueError:
+            limit = 200
+        items = db.get_refresh_errors(unread_only=unread_only, limit=limit)
+        return jsonify(
+            {
+                "errors": items,
+                "unread_count": db.count_unread_errors(),
+            }
+        )
+
+    @app.post("/api/errors/<int:error_id>/read")
+    @login_required
+    def api_mark_error_read(error_id: int) -> Any:
+        if not _validate_csrf():
+            return jsonify({"error": "Invalid CSRF token."}), 403
+        db = get_db()
+        updated = db.mark_error_read(error_id)
+        if not updated:
+            return jsonify({"error": "Error record not found."}), 404
+        return jsonify(
+            {
+                "id": error_id,
+                "is_read": True,
+                "unread_count": db.count_unread_errors(),
+            }
+        )
+
+    @app.post("/api/errors/read-all")
+    @login_required
+    def api_mark_all_errors_read() -> Any:
+        if not _validate_csrf():
+            return jsonify({"error": "Invalid CSRF token."}), 403
+        db = get_db()
+        marked = db.mark_all_errors_read()
+        return jsonify(
+            {
+                "marked_count": marked,
+                "unread_count": db.count_unread_errors(),
+            }
+        )
+
+    return app

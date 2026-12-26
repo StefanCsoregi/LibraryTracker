@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Sign In — LibraryTracker</title>
+  <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='img/favicon.svg') }}">
+  <meta name="description" content="Sign in to LibraryTracker to browse your Nintendo games library, prices, and discounts.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/styles.css') }}">
+</head>
+<body class="login-body">
+  <main class="login-card">
+    <div class="login-brand">
+      <span class="brand-mark" aria-hidden="true">LT</span>
+      <h1 class="login-title">LibraryTracker</h1>
+    </div>
+    <p class="login-subtitle">Sign in to access your Nintendo Store games library.</p>
+
+    {% if error %}
+      <div class="alert alert-error" role="alert" id="login-error">{{ error }}</div>
+    {% endif %}
+
+    <form method="post" action="{{ url_for('login') }}" autocomplete="on" id="login-form">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <input type="hidden" name="next" value="{{ next_url }}">
+
+      <div class="form-group">
+        <label class="form-label" for="username">Username</label>
+        <input
+          class="input"
+          id="username"
+          name="username"
+          type="text"
+          value="{{ username }}"
+          autocomplete="username"
+          required
+          autofocus
+        >
+      </div>
+
+      <div class="form-group">
+        <label class="form-label" for="password">Password</label>
+        <div class="password-wrap">
+          <input
+            class="input"
+            id="password"
+            name="password"
+            type="password"
+            autocomplete="current-password"
+            required
+          >
+          <button
+            type="button"
+            class="password-toggle"
+            id="toggle-password"
+            aria-label="Show password"
+          >Show</button>
+        </div>
+      </div>
+
+      <div class="form-group">
+        <label class="form-label" for="captcha">Security Check (Captcha)</label>
+        <div class="captcha-row">
+          <img
+            src="{{ url_for('captcha_image', t=captcha_ts) }}"
+            alt="Captcha security code"
+            class="captcha-img"
+            id="captcha-img"
+            width="200"
+            height="60"
+          >
+          <button
+            type="button"
+            class="btn btn-sm"
+            id="refresh-captcha"
+            aria-label="Generate a new captcha"
+          >↻ New</button>
+        </div>
+        <input
+          class="input"
+          id="captcha"
+          name="captcha"
+          type="text"
+          placeholder="Enter the characters above"
+          autocomplete="off"
+          autocapitalize="characters"
+          spellcheck="false"
+          required
+        >
+      </div>
+
+      <button type="submit" class="btn btn-primary login-submit" id="login-submit">
+        Sign In
+      </button>
+    </form>
+  </main>
+
+  <script>
+    (function () {
+      const pwInput = document.getElementById('password');
+      const pwToggle = document.getElementById('toggle-password');
+      if (pwInput && pwToggle) {
+        pwToggle.addEventListener('click', () => {
+          const isPassword = pwInput.type === 'password';
+          pwInput.type = isPassword ? 'text' : 'password';
+          pwToggle.textContent = isPassword ? 'Hide' : 'Show';
+          pwToggle.setAttribute('aria-label', isPassword ? 'Hide password' : 'Show password');
+        });
+      }
+
+      const captchaImg = document.getElementById('captcha-img');
+      const refreshBtn = document.getElementById('refresh-captcha');
+      const captchaInput = document.getElementById('captcha');
+      if (captchaImg && refreshBtn) {
+        refreshBtn.addEventListener('click', () => {
+          captchaImg.src = '{{ url_for("captcha_image") }}?t=' + Date.now();
+          if (captchaInput) {
+            captchaInput.value = '';
+            captchaInput.focus();
+          }
+        });
+      }
+    })();
+  </script>
+</body>
+</html>

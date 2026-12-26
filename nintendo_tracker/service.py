@@ -123,6 +123,12 @@ def run_refresh(
                         stats.prices_errors += 1
                         msg = f"Price batch {batch_num}/{total_batches} failed: {exc}"
                         errors.append(msg)
+                        database.record_refresh_error(
+                            run_id=stats.run_id,
+                            stage="pricing",
+                            message=msg,
+                            details=f"NSUIDs: {','.join(batch[:10])}{'...' if len(batch) > 10 else ''}",
+                        )
                         logger.error(msg)
 
                     if batch_num % 25 == 0 or batch_num == total_batches:
@@ -148,6 +154,12 @@ def run_refresh(
         except Exception as exc:
             stats.status = "failed"
             stats.error_message = str(exc)
+            database.record_refresh_error(
+                run_id=stats.run_id,
+                stage="refresh",
+                message=str(exc),
+                details=f"Fetched {stats.games_fetched} games before failure.",
+            )
             logger.exception("Refresh run %s failed: %s", stats.run_id, exc)
             raise
         finally:
