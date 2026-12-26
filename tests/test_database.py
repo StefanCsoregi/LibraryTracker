@@ -1,0 +1,142 @@
+"""Tests for SQLite GameDatabase layer."""
+
+from __future__ import annotations
+
+from datetime import datetime, timezone
+from decimal import Decimal
+from pathlib import Path
+import sqlite3
+import tempfile
+import unittest
+
+from nintendo_tracker.database import GameDatabase
+from nintendo_tracker.models import GameRecord, PriceInfo, UserAction
+
+
+class TestDatabase(unittest.TestCase):
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.db_path = Path(self._tmp.name) / "test.db"
+        self.db = GameDatabase(self.db_path)
+
+    def tearDown(self) -> None:
+        self.db.close()
+        self._tmp.cleanup()
+
+    def test_upsert_preserves_added_at_and_user_action(self) -> None:
+        t1 = datetime(2026, 12, 20, 4, 0, 0, tzinfo=timezone.utc)
+        t2 = datetime(2026, 12, 21, 16, 0, 0, tzinfo=timezone.utc)
+
+        added, updated = self.db.upsert_games(
+            [GameRecord(fs_id="100", title="Original Title", nsuid="70010000000100")],
+            now=t1,
+        )
+        self.assertEqual((added, updated), (1, 0))
+
+        self.db.set_user_action("100", UserAction.LIKED, now=t1)
+
+        added2, updated2 = self.db.upsert_games(
+            [
+                GameRecord(fs_id="100", title="Updated Title", nsuid="70010000000100"),
+                GameRecord(fs_id="200", title="Brand New Game", nsuid="70010000000200"),
+            ],
+            now=t2,
+        )
+        self.assertEqual((added2, updated2), (1, 1))
+
+        game100 = self.db.get_game("100")
+        assert game100 is not None
+        self.assertEqual(game100["title"], "Updated Title")
+        self.assertEqual(game100["added_at"], "2026-12-20T04:00:00Z")
+        self.assertEqual(game100["updated_at"], "2026-12-21T16:00:00Z")
+        self.assertEqual(game100["user_action"], "Liked")
+        self.assertEqual(game100["user_action_updated_at"], "2026-12-20T04:00:00Z")
+
+        game200 = self.db.get_game("200")
+        assert game200 is not None
+        self.assertEqual(game200["added_at"], "2026-12-21T16:00:00Z")
+        self.assertIsNone(game200["user_action"])
+
+    def test_user_action_check_constraint(self) -> None:
+        self.db.upsert_games([GameRecord(fs_id="1", title="Test Game")])
+        for valid in ("Liked", "Disliked", "Neutral", "Bought"):
+            row = self.db.set_user_action("1", UserAction.parse(valid.lower()))
+            assert row is not None
+            self.assertEqual(row["user_action"], valid)
+
+        # Direct SQL must reject invalid action values
+        conn = sqlite3.connect(str(self.db_path))
+        try:
+            with self.assertRaises(sqlite3.IntegrityError):
+                conn.execute("UPDATE games SET user_action = 'Invalid' WHERE fs_id = '1'")
+                conn.commit()
+        finally:
+            conn.close()
+
+    def test_update_prices_and_expire_stale_discounts(self) -> None:
+        self.db.upsert_games(
+            [
+                GameRecord(fs_id="1", title="Discounted Game", nsuid="70010000000001"),
+                GameRecord(fs_id="2", title="Unavailable Game", nsuid="70010000000002"),
+            ]
+        )
+
+        price = PriceInfo(
+            nsuid="70010000000001",
+            country="DE",
+            sales_status="onsale",
+            currency="EUR",
+            regular_price=Decimal("29.99"),
+            discount_price=Decimal("14.99"),
+            discount_amount=Decimal("15.00"),
+            discount_percent=50.02,
+            discount_start_at="2026-12-01T00:00:00Z",
+            discount_end_at="2026-12-25T23:59:59Z",
+            has_active_discount=True,
+            current_price=Decimal("14.99"),
+        )
+        updated_rows, not_found = self.db.update_prices(
+            [price],
+            queried_nsuids=["70010000000001", "70010000000002"],
+            country="DE",
+            now=datetime(2026, 12, 20, 0, 0, 0, tzinfo=timezone.utc),
+        )
+        self.assertEqual(updated_rows, 1)
+        self.assertEqual(not_found, 1)
+
+        g2 = self.db.get_game("2")
+        assert g2 is not None
+        self.assertEqual(g2["sales_status"], "not_found")
+
+        expired = self.db.expire_stale_discounts(
+            now=datetime(2026, 12, 26, 0, 0, 0, tzinfo=timezone.utc)
+        )
+        self.assertEqual(expired, 1)
+
+        g1 = self.db.get_game("1")
+        assert g1 is not None
+        self.assertEqual(g1["has_active_discount"], 0)
+        self.assertIsNone(g1["discount_price"])
+        self.assertEqual(g1["current_price"], 29.99)
+
+    def test_refresh_run_updates_last_refresh_metadata(self) -> None:
+        stats = self.db.start_refresh_run(
+            trigger_type="scheduled:Refresh 1",
+            started_at=datetime(2026, 12, 26, 4, 0, 0, tzinfo=timezone.utc),
+        )
+        stats.status = "success"
+        stats.games_fetched = 10
+        stats.games_added = 10
+        stats.duration_seconds = 1.5
+        self.db.finish_refresh_run(
+            stats, finished_at=datetime(2026, 12, 26, 4, 0, 2, tzinfo=timezone.utc)
+        )
+        self.assertEqual(self.db.get_last_refresh_at(), "2026-12-26T04:00:02Z")
+        history = self.db.get_refresh_history(limit=5)
+        self.assertEqual(len(history), 1)
+        self.assertEqual(history[0]["status"], "success")
+        self.assertEqual(history[0]["games_added"], 10)
+
+
+if __name__ == "__main__":
+    unittest.main()

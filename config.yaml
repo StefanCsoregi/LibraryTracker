@@ -1,0 +1,50 @@
+# Nintendo Store Tracker Configuration
+# Edit the values below to customize your refresh schedule, region, and database location.
+
+schedule:
+  # IANA timezone used to interpret the daily refresh times below.
+  # Examples: "UTC", "Europe/Bucharest", "Europe/Berlin", "Europe/London"
+  timezone: "UTC"
+
+  # Daily recurrence times (24-hour "HH:MM" or 12-hour "4 AM" / "4:00 PM" format).
+  # Add, remove, or edit entries as needed, then restart the daemon/service.
+  refresh_times:
+    - name: "Refresh 1"
+      time: "04:00" # 4 AM
+    - name: "Refresh 2"
+      time: "16:00" # 4 PM
+
+  # Run an immediate initial sync when the daemon starts if the database has 0 games.
+  run_on_startup_if_empty: true
+
+api:
+  # Nintendo Europe search endpoint (paginated using start and rows)
+  search_url: "https://searching.nintendo-europe.com/en/select"
+  search_query: "*"
+  # Matches https://searching.nintendo-europe.com/en/select?q=*&fq=type:GAME (~24k entries).
+  # Tip: set to "type:GAME AND nsuid_txt:*" to include only games with eShop NSUIDs (~20.7k).
+  search_filter_query: "type:GAME"
+  # Number of games requested per page (1-1000). Use 25 if you want smaller pages.
+  page_size: 200
+
+  # Nintendo eShop pricing endpoint (Germany returns prices in EUR)
+  price_url: "https://api.ec.nintendo.com/v1/price"
+  price_country: "DE"
+  price_lang: "en"
+  # Max NSUIDs sent per pricing request (1-50)
+  price_batch_size: 50
+
+  # Polite HTTP settings for Oracle Cloud background execution
+  request_timeout_seconds: 30
+  request_delay_seconds: 0.2
+  max_retries: 3
+  retry_backoff_seconds: 2.0
+
+database:
+  # Relative paths are resolved relative to the directory containing this config file.
+  path: "data/nintendo_games.db"
+
+logging:
+  level: "INFO"
+  # Optional rotating log file path (comment out or set null to log to stdout/journald only).
+  file: "logs/nintendo_tracker.log"

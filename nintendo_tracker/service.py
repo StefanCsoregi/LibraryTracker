@@ -1,0 +1,171 @@
+"""Refresh orchestration service tying together client, database, and locking."""
+
+from __future__ import annotations
+
+from contextlib import contextmanager
+import fcntl
+import logging
+from pathlib import Path
+import time
+from typing import Iterator
+
+from .client import NintendoApiError, NintendoStoreClient
+from .config import AppConfig
+from .database import GameDatabase
+from .models import RefreshStats, utc_now
+
+logger = logging.getLogger(__name__)
+
+
+class RefreshAlreadyRunningError(RuntimeError):
+    """Raised when another refresh holds the lock file."""
+
+
+@contextmanager
+def _refresh_lock(lock_path: Path) -> Iterator[None]:
+    lock_path.parent.mkdir(parents=True, exist_ok=True)
+    with lock_path.open("w", encoding="utf-8") as lock_file:
+        try:
+            fcntl.flock(lock_file.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError as exc:
+            raise RefreshAlreadyRunningError(
+                f"Another refresh is currently running (lock: {lock_path})."
+            ) from exc
+        try:
+            yield
+        finally:
+            fcntl.flock(lock_file.fileno(), fcntl.LOCK_UN)
+
+
+def run_refresh(
+    config: AppConfig,
+    *,
+    trigger_type: str = "manual",
+    max_games: int | None = None,
+    skip_prices: bool = False,
+    client: NintendoStoreClient | None = None,
+    db: GameDatabase | None = None,
+) -> RefreshStats:
+    """Execute one full refresh: fetch games, upsert into DB, fetch EUR prices, record run."""
+    lock_path = config.database.path.with_suffix(config.database.path.suffix + ".lock")
+
+    with _refresh_lock(lock_path):
+        owns_db = db is None
+        owns_client = client is None
+        database = db or GameDatabase(config.database.path)
+        api_client = client or NintendoStoreClient(config.api)
+
+        start_monotonic = time.monotonic()
+        stats = database.start_refresh_run(trigger_type=trigger_type, started_at=utc_now())
+        logger.info(
+            "Starting Nintendo store refresh (run_id=%s, trigger=%s, country=%s, max_games=%s, skip_prices=%s)",
+            stats.run_id,
+            trigger_type,
+            config.api.price_country,
+            max_games,
+            skip_prices,
+        )
+
+        fetched_nsuids: list[str] = []
+        seen_nsuids: set[str] = set()
+        errors: list[str] = []
+
+        try:
+            # Step 1: Paginate through search endpoint and upsert page by page (low memory usage)
+            for total_found, page_start, games_page in api_client.iter_game_pages(
+                max_games=max_games
+            ):
+                stats.total_found = total_found
+                stats.games_fetched += len(games_page)
+                added, updated = database.upsert_games(games_page)
+                stats.games_added += added
+                stats.games_updated += updated
+
+                for game in games_page:
+                    if game.nsuid and game.nsuid not in seen_nsuids:
+                        seen_nsuids.add(game.nsuid)
+                        fetched_nsuids.append(game.nsuid)
+
+                logger.info(
+                    "Fetched page start=%d (%d games); progress=%d/%d (added=%d, updated=%d)",
+                    page_start,
+                    len(games_page),
+                    stats.games_fetched,
+                    total_found,
+                    stats.games_added,
+                    stats.games_updated,
+                )
+
+            # Clear any stale active discounts whose end_datetime has already passed
+            expired_count = database.expire_stale_discounts()
+            if expired_count:
+                logger.info("Expired %d stale active discount(s)", expired_count)
+
+            # Step 2: Fetch prices in EUR in batches from api.ec.nintendo.com/v1/price
+            if not skip_prices and fetched_nsuids:
+                stats.prices_requested = len(fetched_nsuids)
+                batch_size = config.api.price_batch_size
+                total_batches = (len(fetched_nsuids) + batch_size - 1) // batch_size
+
+                for batch_idx in range(0, len(fetched_nsuids), batch_size):
+                    batch = fetched_nsuids[batch_idx : batch_idx + batch_size]
+                    batch_num = (batch_idx // batch_size) + 1
+                    try:
+                        prices = api_client.fetch_prices_batch(batch)
+                        updated_rows, not_found = database.update_prices(
+                            prices,
+                            queried_nsuids=batch,
+                            country=config.api.price_country,
+                        )
+                        stats.prices_updated += updated_rows
+                        stats.prices_not_found += not_found
+                    except NintendoApiError as exc:
+                        stats.prices_errors += 1
+                        msg = f"Price batch {batch_num}/{total_batches} failed: {exc}"
+                        errors.append(msg)
+                        logger.error(msg)
+
+                    if batch_num % 25 == 0 or batch_num == total_batches:
+                        logger.info(
+                            "Price batch %d/%d complete (updated=%d, not_found=%d, errors=%d)",
+                            batch_num,
+                            total_batches,
+                            stats.prices_updated,
+                            stats.prices_not_found,
+                            stats.prices_errors,
+                        )
+
+                    if (
+                        batch_num < total_batches
+                        and config.api.request_delay_seconds > 0
+                    ):
+                        time.sleep(config.api.request_delay_seconds)
+
+            stats.status = "partial" if errors else "success"
+            if errors:
+                stats.error_message = "; ".join(errors[:5])
+
+        except Exception as exc:
+            stats.status = "failed"
+            stats.error_message = str(exc)
+            logger.exception("Refresh run %s failed: %s", stats.run_id, exc)
+            raise
+        finally:
+            stats.duration_seconds = round(time.monotonic() - start_monotonic, 2)
+            database.finish_refresh_run(stats, finished_at=utc_now())
+            logger.info(
+                "Finished refresh run %s status=%s duration=%.2fs added=%d updated=%d prices_updated=%d errors=%d",
+                stats.run_id,
+                stats.status,
+                stats.duration_seconds,
+                stats.games_added,
+                stats.games_updated,
+                stats.prices_updated,
+                stats.prices_errors,
+            )
+            if owns_client:
+                api_client.close()
+            if owns_db:
+                database.close()
+
+        return stats

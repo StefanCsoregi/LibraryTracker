@@ -1,0 +1,83 @@
+"""Tests for configuration loading and validation."""
+
+from __future__ import annotations
+
+from pathlib import Path
+import tempfile
+import unittest
+
+from nintendo_tracker.config import load_config, parse_refresh_time
+
+REPO_CONFIG = Path(__file__).resolve().parent.parent / "config.yaml"
+
+
+class TestConfig(unittest.TestCase):
+    def test_repo_default_config(self) -> None:
+        cfg = load_config(REPO_CONFIG)
+        self.assertEqual(cfg.schedule.timezone, "UTC")
+        self.assertEqual(
+            [(e.name, e.formatted) for e in cfg.schedule.refresh_times],
+            [("Refresh 1", "04:00"), ("Refresh 2", "16:00")],
+        )
+        self.assertEqual(cfg.api.price_country, "DE")
+        self.assertEqual(cfg.api.search_url, "https://searching.nintendo-europe.com/en/select")
+        self.assertEqual(cfg.api.price_url, "https://api.ec.nintendo.com/v1/price")
+
+    def test_parse_refresh_time_formats(self) -> None:
+        self.assertEqual(parse_refresh_time("04:00"), (4, 0))
+        self.assertEqual(parse_refresh_time("16:30"), (16, 30))
+        self.assertEqual(parse_refresh_time("4 AM"), (4, 0))
+        self.assertEqual(parse_refresh_time("4:15 pm"), (16, 15))
+        self.assertEqual(parse_refresh_time("12 AM"), (0, 0))
+        self.assertEqual(parse_refresh_time("12 PM"), (12, 0))
+
+        for bad in ("25:00", "13 PM", "04:99", "not-a-time"):
+            with self.assertRaises(ValueError):
+                parse_refresh_time(bad)
+
+    def test_custom_yaml_and_validation(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg_file = Path(tmp) / "custom.yaml"
+            cfg_file.write_text(
+                """
+schedule:
+  timezone: "Europe/Bucharest"
+  refresh_times:
+    - "6:30 PM"
+    - name: "Morning"
+      time: "07:00"
+    - "07:00"
+api:
+  page_size: 25
+  price_country: "de"
+""",
+                encoding="utf-8",
+            )
+            cfg = load_config(cfg_file)
+            self.assertEqual(cfg.schedule.timezone, "Europe/Bucharest")
+            self.assertEqual(
+                [(e.name, e.formatted) for e in cfg.schedule.refresh_times],
+                [("Morning", "07:00"), ("Refresh 1", "18:30")],
+            )
+            self.assertEqual(cfg.api.page_size, 25)
+            self.assertEqual(cfg.api.price_country, "DE")
+
+    def test_invalid_timezone_raises(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg_file = Path(tmp) / "bad.yaml"
+            cfg_file.write_text(
+                'schedule:\n  timezone: "Mars/Olympus"\n', encoding="utf-8"
+            )
+            with self.assertRaises(ValueError):
+                load_config(cfg_file)
+
+    def test_invalid_batch_size_raises(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg_file = Path(tmp) / "bad.yaml"
+            cfg_file.write_text("api:\n  price_batch_size: 100\n", encoding="utf-8")
+            with self.assertRaises(ValueError):
+                load_config(cfg_file)
+
+
+if __name__ == "__main__":
+    unittest.main()
