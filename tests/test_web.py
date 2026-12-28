@@ -4,13 +4,22 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 from decimal import Decimal
+import os
 from pathlib import Path
 import sqlite3
 import tempfile
 import unittest
+from unittest.mock import patch
 
 from nintendo_tracker.client import parse_game_doc
-from nintendo_tracker.config import AppConfig, DatabaseConfig, WebAuthConfig, WebConfig, load_config
+from nintendo_tracker.config import (
+    AppConfig,
+    DatabaseConfig,
+    WebAuthConfig,
+    WebConfig,
+    WebUserConfig,
+    load_config,
+)
 from nintendo_tracker.database import GameDatabase
 from nintendo_tracker.models import GameRecord, PriceInfo, UserAction
 from nintendo_tracker.web import create_app
@@ -29,8 +38,23 @@ class TestWebApp(unittest.TestCase):
                 store_base_url="https://www.nintendo.com",
                 secret_key="test-secret-key",
                 auth=WebAuthConfig(
-                    username="nintendogameslib",
-                    password="L18r4ryG4m3$F0rTh3N!nt3nd0",
+                    users=(
+                        WebUserConfig(
+                            username="owner",
+                            password="owner-test-password",
+                            is_admin=True,
+                        ),
+                        WebUserConfig(
+                            username="reader",
+                            password="reader-test-password",
+                            areas=("library",),
+                        ),
+                        WebUserConfig(
+                            username="auditor",
+                            password="auditor-test-password",
+                            areas=("errors",),
+                        ),
+                    )
                 ),
             ),
         )
@@ -205,14 +229,14 @@ class TestWebApp(unittest.TestCase):
             code = row["code"]
         return csrf, code
 
-    def _login(self) -> str:
+    def _login(self, username: str = "owner", password: str = "owner-test-password") -> str:
         csrf, code = self._get_csrf_and_captcha()
         resp = self.client.post(
             "/login",
             data={
                 "csrf_token": csrf,
-                "username": "nintendogameslib",
-                "password": "L18r4ryG4m3$F0rTh3N!nt3nd0",
+                "username": username,
+                "password": password,
                 "captcha": code,
             },
             follow_redirects=False,
@@ -221,11 +245,15 @@ class TestWebApp(unittest.TestCase):
         with self.client.session_transaction() as sess:
             return sess["csrf_token"]
 
-    def test_repo_config_has_exact_credentials_and_page_size_25(self) -> None:
-        cfg = load_config(REPO_CONFIG)
+    def test_repo_config_has_page_size_and_no_login_credentials(self) -> None:
+        with patch.dict(os.environ, {"NINTENDO_WEB_USERS_SECRET_OCID": ""}):
+            cfg = load_config(REPO_CONFIG)
         self.assertEqual(cfg.web.page_size, 25)
-        self.assertEqual(cfg.web.auth.username, "nintendogameslib")
-        self.assertEqual(cfg.web.auth.password, "L18r4ryG4m3$F0rTh3N!nt3nd0")
+        self.assertEqual(cfg.web.auth.users, ())
+
+    def test_web_app_requires_users_or_vault_secret(self) -> None:
+        with self.assertRaisesRegex(RuntimeError, "NINTENDO_WEB_USERS_SECRET_OCID"):
+            create_app(config=AppConfig())
 
     def test_unauthenticated_redirects_and_api_returns_401(self) -> None:
         self.assertEqual(self.client.get("/").status_code, 302)
@@ -240,8 +268,8 @@ class TestWebApp(unittest.TestCase):
             "/login",
             data={
                 "csrf_token": csrf,
-                "username": "nintendogameslib",
-                "password": "L18r4ryG4m3$F0rTh3N!nt3nd0",
+                "username": "owner",
+                "password": "owner-test-password",
                 "captcha": "WRONG",
             },
         )
@@ -253,8 +281,8 @@ class TestWebApp(unittest.TestCase):
             "/login",
             data={
                 "csrf_token": csrf,
-                "username": "nintendogameslib",
-                "password": "L18r4ryG4m3$F0rTh3N!nt3nd0",
+                "username": "owner",
+                "password": "owner-test-password",
                 "captcha": code,
             },
         )
@@ -267,13 +295,28 @@ class TestWebApp(unittest.TestCase):
             "/login",
             data={
                 "csrf_token": csrf,
-                "username": "nintendogameslib",
+                "username": "owner",
                 "password": "wrong-password",
                 "captcha": code,
             },
         )
         self.assertEqual(resp.status_code, 200)
         self.assertIn(b"Invalid username or password", resp.data)
+
+    def test_multiple_users_receive_only_their_granted_area(self) -> None:
+        self._login("reader", "reader-test-password")
+        self.assertEqual(self.client.get("/").status_code, 200)
+        self.assertEqual(self.client.get("/errors").status_code, 403)
+        self.assertEqual(self.client.get("/api/errors").status_code, 403)
+
+        self.client.post("/logout", data={"csrf_token": self._csrf_from_session()})
+        self._login("auditor", "auditor-test-password")
+        self.assertEqual(self.client.get("/errors").status_code, 200)
+        self.assertEqual(self.client.get("/").status_code, 403)
+
+    def _csrf_from_session(self) -> str:
+        with self.client.session_transaction() as sess:
+            return sess["csrf_token"]
 
     def test_default_filters_and_game_serialization(self) -> None:
         self._login()

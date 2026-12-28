@@ -21,18 +21,22 @@
           <span>LibraryTracker</span>
         </a>
         <nav class="main-nav" aria-label="Primary navigation">
-          <a href="{{ url_for('library') }}" class="nav-link {% if active_nav == 'library' %}active{% endif %}">Library</a>
-          <a href="{{ url_for('errors_page') }}" class="nav-link {% if active_nav == 'errors' %}active{% endif %}">
-            Errors
-            <span class="badge-count {% if not unread_errors %}hidden{% endif %}" id="nav-unread-badge">{{ unread_errors }}</span>
-          </a>
+          {% if is_admin or 'library' in user_areas %}
+            <a href="{{ url_for('library') }}" class="nav-link {% if active_nav == 'library' %}active{% endif %}">Library</a>
+          {% endif %}
+          {% if is_admin or 'errors' in user_areas %}
+            <a href="{{ url_for('errors_page') }}" class="nav-link {% if active_nav == 'errors' %}active{% endif %}">
+              Errors
+              <span class="badge-count {% if not unread_errors %}hidden{% endif %}" id="nav-unread-badge">{{ unread_errors }}</span>
+            </a>
+          {% endif %}
         </nav>
       </div>
 
       <div class="header-right">
-        <div class="refresh-chip" title="Last refresh timestamp (UTC: {{ last_refresh_at or 'Never' }})">
+        <div class="refresh-chip" title="Last refresh timestamp in Europe/Bucharest">
           <span class="refresh-dot {{ last_refresh_status or 'none' }}" aria-hidden="true"></span>
-          <span>Last refresh: <strong id="last-refresh-value" data-iso="{{ last_refresh_at or '' }}">{{ last_refresh_at or 'Never' }}</strong></span>
+          <span>Last refresh (Romania): <strong id="last-refresh-value" data-iso="{{ last_refresh_at or '' }}">{{ last_refresh_at or 'Never' }}</strong></span>
         </div>
         <div class="user-menu">
           <span class="user-label">{{ username }}</span>

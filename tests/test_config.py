@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 
 from nintendo_tracker.config import load_config, parse_refresh_time
 
@@ -13,7 +15,8 @@ REPO_CONFIG = Path(__file__).resolve().parent.parent / "config.yaml"
 
 class TestConfig(unittest.TestCase):
     def test_repo_default_config(self) -> None:
-        cfg = load_config(REPO_CONFIG)
+        with patch.dict(os.environ, {"NINTENDO_WEB_USERS_SECRET_OCID": ""}):
+            cfg = load_config(REPO_CONFIG)
         self.assertEqual(cfg.schedule.timezone, "UTC")
         self.assertEqual(
             [(e.name, e.formatted) for e in cfg.schedule.refresh_times],
@@ -22,6 +25,27 @@ class TestConfig(unittest.TestCase):
         self.assertEqual(cfg.api.price_country, "DE")
         self.assertEqual(cfg.api.search_url, "https://searching.nintendo-europe.com/en/select")
         self.assertEqual(cfg.api.price_url, "https://api.ec.nintendo.com/v1/price")
+        self.assertIsNone(cfg.web.auth.users_secret_ocid)
+        self.assertEqual(cfg.web.auth.users, ())
+
+    def test_vault_secret_ocid_can_be_set_by_environment(self) -> None:
+        with patch.dict(
+            os.environ, {"NINTENDO_WEB_USERS_SECRET_OCID": "ocid1.vaultsecret.example"}
+        ):
+            cfg = load_config(REPO_CONFIG)
+        self.assertEqual(
+            cfg.web.auth.users_secret_ocid, "ocid1.vaultsecret.example"
+        )
+
+    def test_config_rejects_credentials_in_yaml(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg_file = Path(tmp) / "credentials.yaml"
+            cfg_file.write_text(
+                "web:\n  auth:\n    username: example\n    password: example\n",
+                encoding="utf-8",
+            )
+            with self.assertRaisesRegex(ValueError, "not allowed in config.yaml"):
+                load_config(cfg_file)
 
     def test_parse_refresh_time_formats(self) -> None:
         self.assertEqual(parse_refresh_time("04:00"), (4, 0))
