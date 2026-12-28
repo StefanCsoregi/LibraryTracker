@@ -12,6 +12,9 @@
   const defaultActions = Array.isArray(boot.defaultActions)
     ? boot.defaultActions
     : ['Liked', 'Neutral', 'No action'];
+  const defaultAvailability = Array.isArray(boot.defaultAvailability)
+    ? boot.defaultAvailability
+    : ['Available'];
   const placeholderImg = boot.placeholderImg || '';
 
   const ACTION_META = {
@@ -29,6 +32,7 @@
     demo: document.getElementById('filter-demo'),
     coop: document.getElementById('filter-coop'),
     localMp: document.getElementById('filter-local-mp'),
+    addedAfter: document.getElementById('filter-added-after'),
     sort: document.getElementById('sort-select'),
     list: document.getElementById('games-list'),
     pagination: document.getElementById('pagination'),
@@ -166,6 +170,7 @@
     if (els.demo.checked) params.set('demo', '1');
     if (els.coop.checked) params.set('coop', '1');
     if (els.localMp.checked) params.set('local_mp', '1');
+    if (els.addedAfter.value) params.set('added_after', els.addedAfter.value);
 
     if (hasAnyCheckboxes('systems')) {
       const systems = getCheckedValues('systems');
@@ -186,6 +191,13 @@
       params.set('actions_explicit', '1');
     }
 
+    const availability = getCheckedValues('availability');
+    if (availability.length > 0) {
+      availability.forEach((value) => params.append('availability', value));
+    } else {
+      params.set('availability_explicit', '1');
+    }
+
     params.set('sort', els.sort.value || 'discount_desc');
     params.set('page', String(currentPage));
     params.set('page_size', String(pageSize));
@@ -196,6 +208,7 @@
     if (!els.activeFilterCount) return;
     let count = 0;
     if (els.search.value.trim()) count += 1;
+    if (els.addedAfter.value) count += 1;
     if (els.discounted.checked) count += 1;
     if (els.demo.checked) count += 1;
     if (els.coop.checked) count += 1;
@@ -210,6 +223,10 @@
     const defAct = defaultActions.slice().sort().join('|');
     if (actions !== defAct) count += 1;
 
+    const availability = getCheckedValues('availability').slice().sort().join('|');
+    const defAvailability = defaultAvailability.slice().sort().join('|');
+    if (availability !== defAvailability) count += 1;
+
     els.activeFilterCount.textContent = count > 0 ? `(${count})` : '';
   }
 
@@ -220,6 +237,7 @@
     if (params.get('demo') === '1') els.demo.checked = true;
     if (params.get('coop') === '1') els.coop.checked = true;
     if (params.get('local_mp') === '1') els.localMp.checked = true;
+    if (params.has('added_after')) els.addedAfter.value = params.get('added_after') || '';
 
     if (params.has('systems')) {
       setCheckedValues('systems', params.getAll('systems'));
@@ -235,6 +253,12 @@
       setCheckedValues('actions', params.getAll('actions'));
     } else if (params.get('actions_explicit') === '1') {
       setCheckedValues('actions', []);
+    }
+
+    if (params.has('availability')) {
+      setCheckedValues('availability', params.getAll('availability'));
+    } else if (params.get('availability_explicit') === '1') {
+      setCheckedValues('availability', []);
     }
 
     if (params.has('sort')) {
@@ -254,9 +278,11 @@
     els.demo.checked = false;
     els.coop.checked = false;
     els.localMp.checked = false;
+    els.addedAfter.value = '';
     setCheckedValues('systems', defaultSystems);
     setCheckedValues('genres', []);
     setCheckedValues('actions', defaultActions);
+    setCheckedValues('availability', defaultAvailability);
     els.sort.value = 'discount_desc';
     currentPage = 1;
     loadGames();
@@ -318,13 +344,20 @@
     const reactionSlot = el('div', 'reaction-slot');
     const initialPill = renderReactionPill(game.user_action);
     if (initialPill) reactionSlot.appendChild(initialPill);
+    const infoButton = el('button', 'game-info-btn', 'ℹ️');
+    infoButton.type = 'button';
+    infoButton.setAttribute('aria-label', `Show information for ${game.title}`);
+    infoButton.setAttribute('aria-expanded', 'false');
+    reactionSlot.appendChild(infoButton);
     top.appendChild(reactionSlot);
     content.appendChild(top);
 
     // Row 1: Playable on (Switch 2 distinguished) | Launch date | Categories
-    const row1 = el('div', 'meta-row');
+    const row1 = el('div', 'meta-row platform-date-row');
+    const platformDateGroup = el('div', 'platform-date-group');
     if (Array.isArray(game.systems) && game.systems.length > 0) {
       const sysItem = el('div', 'meta-item');
+      sysItem.classList.add('platform-item');
       const badges = el('div', 'system-badges');
       game.systems.forEach((sys) => {
         let cls = 'sys-badge';
@@ -333,18 +366,21 @@
         badges.appendChild(el('span', cls, sys));
       });
       sysItem.appendChild(badges);
-      row1.appendChild(sysItem);
+      platformDateGroup.appendChild(sysItem);
     }
 
     if (game.launch_date) {
       const dateItem = el('div', 'meta-item');
+      dateItem.classList.add('launch-date-item');
       dateItem.appendChild(el('span', 'meta-label', 'Launch:'));
       dateItem.appendChild(el('span', null, game.launch_date));
-      row1.appendChild(dateItem);
+      platformDateGroup.appendChild(dateItem);
     }
 
+    if (platformDateGroup.childNodes.length > 0) row1.appendChild(platformDateGroup);
     if (Array.isArray(game.categories) && game.categories.length > 0) {
       const catItem = el('div', 'meta-item');
+      catItem.classList.add('categories-item');
       catItem.appendChild(el('span', 'meta-label', 'Categories:'));
       catItem.appendChild(el('span', 'cat-list', game.categories.map(formatCategory).join(', ')));
       row1.appendChild(catItem);
@@ -392,6 +428,9 @@
 
     // Row 2: Publisher | PEGI X | Co-op | Single System (X-Y) | Local Wireless (X-Y) | Online (X-Y)
     const row2 = el('div', 'meta-row');
+    if (game.is_available === false) {
+      row2.appendChild(el('span', 'meta-pill unavailable', 'Unavailable at source'));
+    }
     if (game.publisher) {
       const pubItem = el('div', 'meta-item');
       pubItem.appendChild(el('span', 'meta-label', 'Publisher:'));
@@ -447,6 +486,65 @@
     bottom.appendChild(actionBar);
     bottom.appendChild(el('span', 'store-hint', 'Open in Store ↗'));
     content.appendChild(bottom);
+
+    const infoPanel = el('div', 'game-info-panel');
+    infoPanel.hidden = true;
+    infoPanel.id = `game-info-${game.fs_id}`;
+    infoButton.setAttribute('aria-controls', infoPanel.id);
+    const infoList = el('dl', 'game-info-list');
+    const addInfoItem = (label, value) => {
+      if (value === undefined || value === null || value === '') return;
+      const item = el('div', 'game-info-item');
+      item.appendChild(el('dt', null, label));
+      item.appendChild(el('dd', null, value));
+      infoList.appendChild(item);
+    };
+
+    addInfoItem('Added to library', formatRomanianDateTime(game.added_at));
+    addInfoItem(
+      'Lowest recorded price',
+      formatPrice(game.lowest_price, game.price_currency) || 'Not recorded'
+    );
+    if (game.price_checked_at) {
+      addInfoItem('Last price check', formatRomanianDateTime(game.price_checked_at));
+    }
+    if (game.nsuid) addInfoItem('Store ID', game.nsuid);
+    if (game.developer) addInfoItem('Developer', game.developer);
+    if (game.game_type) addInfoItem('Game type', game.game_type);
+    if (game.source_change_date) {
+      addInfoItem('Source last changed', formatRomanianDateTime(game.source_change_date));
+    }
+    if (game.digital_version !== null) {
+      addInfoItem('Digital version', game.digital_version ? 'Yes' : 'No');
+    }
+    if (game.physical_version !== null) {
+      addInfoItem('Physical version', game.physical_version ? 'Yes' : 'No');
+    }
+    if (game.is_available !== undefined) {
+      addInfoItem(
+        'Availability',
+        game.is_available ? 'Available at source' : 'Unavailable at source'
+      );
+    }
+    if (game.user_action_updated_at) {
+      addInfoItem(
+        'Action last updated',
+        formatRomanianDateTime(game.user_action_updated_at)
+      );
+    }
+    infoPanel.appendChild(infoList);
+    infoButton.addEventListener('click', (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      infoPanel.hidden = !infoPanel.hidden;
+      const isExpanded = !infoPanel.hidden;
+      infoButton.setAttribute('aria-expanded', String(isExpanded));
+      infoButton.setAttribute(
+        'aria-label',
+        `${isExpanded ? 'Hide' : 'Show'} information for ${game.title}`
+      );
+    });
+    content.appendChild(infoPanel);
 
     card.appendChild(content);
     return card;

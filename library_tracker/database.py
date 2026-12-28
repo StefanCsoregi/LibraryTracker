@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal, ROUND_HALF_UP
 import hmac
 import json
@@ -53,6 +53,7 @@ CREATE TABLE IF NOT EXISTS games (
     physical_version INTEGER,
     demo_available INTEGER,
     eshop_removed INTEGER,
+    is_available INTEGER NOT NULL DEFAULT 1,
     source_change_date TEXT,
 
     -- Pricing (fetched from https://api.ec.nintendo.com/v1/price)
@@ -69,6 +70,7 @@ CREATE TABLE IF NOT EXISTS games (
     discount_end_at TEXT,
     has_active_discount INTEGER NOT NULL DEFAULT 0,
     current_price REAL,
+    lowest_price REAL,
     price_updated_at TEXT,
     price_checked_at TEXT,
 
@@ -90,6 +92,7 @@ CREATE INDEX IF NOT EXISTS idx_games_active_discount ON games(has_active_discoun
 CREATE INDEX IF NOT EXISTS idx_games_current_price ON games(current_price);
 CREATE INDEX IF NOT EXISTS idx_games_discount_percent ON games(discount_percent);
 CREATE INDEX IF NOT EXISTS idx_games_demo_available ON games(demo_available);
+CREATE INDEX IF NOT EXISTS idx_games_is_available ON games(is_available);
 CREATE INDEX IF NOT EXISTS idx_games_coop_play ON games(coop_play);
 CREATE INDEX IF NOT EXISTS idx_games_added_at ON games(added_at);
 
@@ -151,7 +154,10 @@ _MIGRATION_COLUMNS: dict[str, str] = {
     "players_to_local": "INTEGER",
     "players_from_online": "INTEGER",
     "players_to_online": "INTEGER",
+    "is_available": "INTEGER NOT NULL DEFAULT 1",
+    "lowest_price": "REAL",
 }
+_BACKUP_RETENTION_COUNT = 20
 
 
 def _decimal_to_float(value: Decimal | None) -> float | None:
@@ -198,6 +204,7 @@ class GameDatabase:
                     "SELECT name FROM sqlite_master WHERE type='table'"
                 ).fetchall()
             }
+            added_lowest_price = False
             if "games" in existing_tables:
                 existing_cols = {
                     row["name"]
@@ -208,7 +215,58 @@ class GameDatabase:
                         self._conn.execute(
                             f"ALTER TABLE games ADD COLUMN {col_name} {col_def}"
                         )
+                        if col_name == "lowest_price":
+                            added_lowest_price = True
             self._conn.executescript(SCHEMA_SQL)
+            if added_lowest_price:
+                self._conn.execute(
+                    """
+                    UPDATE games
+                    SET lowest_price = current_price
+                    WHERE lowest_price IS NULL AND current_price IS NOT NULL
+                    """
+                )
+
+    def create_backup(self) -> Path:
+        """Create a consistent SQLite backup and retain the newest twenty copies."""
+        backup_dir = self.db_path.parent / "backups" / self.db_path.stem
+        backup_dir.mkdir(parents=True, exist_ok=True)
+
+        timestamp = utc_now().strftime("%Y%m%dT%H%M%S.%fZ")
+        suffix = self.db_path.suffix or ".db"
+        backup_path = backup_dir / f"{self.db_path.stem}-{timestamp}{suffix}"
+        duplicate = 1
+        while backup_path.exists():
+            backup_path = backup_dir / (
+                f"{self.db_path.stem}-{timestamp}-{duplicate:03d}{suffix}"
+            )
+            duplicate += 1
+
+        destination = sqlite3.connect(str(backup_path))
+        try:
+            try:
+                self._conn.backup(destination)
+            finally:
+                destination.close()
+        except Exception:
+            backup_path.unlink(missing_ok=True)
+            raise
+        backup_path.chmod(0o600)
+
+        backups = sorted(
+            (
+                path
+                for path in backup_dir.iterdir()
+                if path.is_file()
+                and path.name.startswith(f"{self.db_path.stem}-")
+                and path.suffix == suffix
+            ),
+            key=lambda path: path.name,
+        )
+        for expired_backup in backups[:-_BACKUP_RETENTION_COUNT]:
+            expired_backup.unlink()
+
+        return backup_path
 
     def upsert_games(
         self, games: Iterable[GameRecord], now: datetime | None = None
@@ -274,6 +332,7 @@ class GameDatabase:
                 _bool_to_int(game.physical_version),
                 _bool_to_int(game.demo_available),
                 _bool_to_int(game.eshop_removed),
+                0 if game.eshop_removed else 1,
                 game.source_change_date,
                 now_iso,
                 now_iso,
@@ -295,7 +354,7 @@ class GameDatabase:
                     players_from_local, players_to_local,
                     players_from_online, players_to_online,
                     digital_version, physical_version, demo_available,
-                    eshop_removed, source_change_date,
+                    eshop_removed, is_available, source_change_date,
                     added_at, updated_at
                 )
                 VALUES (
@@ -309,7 +368,7 @@ class GameDatabase:
                     ?, ?,
                     ?, ?,
                     ?, ?, ?,
-                    ?, ?,
+                    ?, ?, ?,
                     ?, ?
                 )
                 ON CONFLICT(fs_id) DO UPDATE SET
@@ -344,6 +403,7 @@ class GameDatabase:
                     physical_version = excluded.physical_version,
                     demo_available = excluded.demo_available,
                     eshop_removed = excluded.eshop_removed,
+                    is_available = excluded.is_available,
                     source_change_date = excluded.source_change_date,
                     updated_at = excluded.updated_at
                 """,
@@ -351,6 +411,58 @@ class GameDatabase:
             )
 
         return added, updated
+
+    def reconcile_catalog_availability(
+        self,
+        available_fs_ids: Iterable[str],
+        now: datetime | None = None,
+    ) -> int:
+        """Mark catalog records absent from a complete refresh unavailable.
+
+        Returns the number of records that changed from available to unavailable.
+        """
+        now_iso = format_utc_iso(now or utc_now())
+        assert now_iso is not None
+        available_ids = list(dict.fromkeys(available_fs_ids))
+
+        with self._conn:
+            self._conn.execute(
+                """
+                CREATE TEMP TABLE IF NOT EXISTS refresh_available_fs_ids (
+                    fs_id TEXT PRIMARY KEY
+                )
+                """
+            )
+            self._conn.execute("DELETE FROM refresh_available_fs_ids")
+            self._conn.executemany(
+                "INSERT OR IGNORE INTO refresh_available_fs_ids (fs_id) VALUES (?)",
+                ((fs_id,) for fs_id in available_ids),
+            )
+            changed = self._conn.execute(
+                """
+                UPDATE games
+                SET is_available = 0, updated_at = ?
+                WHERE is_available = 1
+                  AND NOT EXISTS (
+                      SELECT 1 FROM refresh_available_fs_ids
+                      WHERE refresh_available_fs_ids.fs_id = games.fs_id
+                  )
+                """,
+                (now_iso,),
+            ).rowcount
+            self._conn.execute(
+                """
+                UPDATE games
+                SET is_available = 1, updated_at = ?
+                WHERE is_available = 0
+                  AND EXISTS (
+                      SELECT 1 FROM refresh_available_fs_ids
+                      WHERE refresh_available_fs_ids.fs_id = games.fs_id
+                  )
+                """,
+                (now_iso,),
+            )
+        return changed
 
     def update_prices(
         self,
@@ -389,6 +501,11 @@ class GameDatabase:
                         discount_end_at = ?,
                         has_active_discount = ?,
                         current_price = ?,
+                        lowest_price = CASE
+                            WHEN ? IS NULL THEN lowest_price
+                            WHEN lowest_price IS NULL OR ? < lowest_price THEN ?
+                            ELSE lowest_price
+                        END,
                         price_updated_at = ?,
                         price_checked_at = ?,
                         updated_at = ?
@@ -407,6 +524,9 @@ class GameDatabase:
                         price.discount_start_at,
                         price.discount_end_at,
                         1 if price.has_active_discount else 0,
+                        _decimal_to_float(price.current_price),
+                        _decimal_to_float(price.current_price),
+                        _decimal_to_float(price.current_price),
                         _decimal_to_float(price.current_price),
                         checked_at,
                         checked_at,
@@ -812,6 +932,8 @@ class GameDatabase:
         search: str | None = None,
         systems: list[str] | None = None,
         genres: list[str] | None = None,
+        availability: list[str] | None = None,
+        added_after: str | None = None,
         discounted_only: bool = False,
         coop_only: bool = False,
         local_multiplayer_only: bool = False,
@@ -864,6 +986,30 @@ class GameDatabase:
                 )
                 params.extend(clean_genres)
 
+        if availability is not None:
+            selected = {value.strip().lower() for value in availability}
+            valid = {"available", "unavailable"}
+            invalid = selected - valid
+            if invalid:
+                raise ValueError(
+                    "Availability must be 'Available' and/or 'Unavailable'."
+                )
+            if not selected:
+                return [], 0
+            if len(selected) == 1:
+                clauses.append("games.is_available = ?")
+                params.append(1 if "available" in selected else 0)
+
+        if added_after:
+            try:
+                parsed_added_after = date.fromisoformat(added_after)
+            except ValueError as exc:
+                raise ValueError("Added-after date must use YYYY-MM-DD format.") from exc
+            if parsed_added_after.isoformat() != added_after:
+                raise ValueError("Added-after date must use YYYY-MM-DD format.")
+            clauses.append("date(games.added_at) > date(?)")
+            params.append(added_after)
+
         if discounted_only:
             clauses.append("games.has_active_discount = 1")
 
@@ -908,6 +1054,8 @@ class GameDatabase:
             "price_desc": "(games.current_price IS NULL) ASC, games.current_price DESC, games.title COLLATE NOCASE ASC",
             "date_desc": "(games.release_date IS NULL OR games.release_date = '') ASC, games.release_date DESC, games.title COLLATE NOCASE ASC",
             "date_asc": "(games.release_date IS NULL OR games.release_date = '') ASC, games.release_date ASC, games.title COLLATE NOCASE ASC",
+            "added_desc": "games.added_at DESC, games.title COLLATE NOCASE ASC",
+            "added_asc": "games.added_at ASC, games.title COLLATE NOCASE ASC",
         }
         order_sql = order_map.get(sort, order_map["discount_desc"])
 

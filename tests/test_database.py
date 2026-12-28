@@ -57,6 +57,122 @@ class TestDatabase(unittest.TestCase):
         self.assertEqual(game200["added_at"], "2026-12-21T16:00:00Z")
         self.assertIsNone(game200["user_action"])
 
+    def test_availability_reconciliation_and_filtering(self) -> None:
+        self.db.upsert_games(
+            [
+                GameRecord(fs_id="1", title="Available"),
+                GameRecord(fs_id="2", title="Removed from catalog"),
+            ]
+        )
+        changed = self.db.reconcile_catalog_availability(
+            ["1"],
+            now=datetime(2026, 12, 26, 4, 0, 0, tzinfo=timezone.utc),
+        )
+        self.assertEqual(changed, 1)
+
+        available = self.db.get_game("1")
+        unavailable = self.db.get_game("2")
+        assert available is not None and unavailable is not None
+        self.assertEqual(available["is_available"], 1)
+        self.assertEqual(unavailable["is_available"], 0)
+        self.assertEqual(
+            unavailable["updated_at"], "2026-12-26T04:00:00Z"
+        )
+
+        rows, total = self.db.search_games(availability=["Available"])
+        self.assertEqual((total, [row["fs_id"] for row in rows]), (1, ["1"]))
+        rows, total = self.db.search_games(availability=["Unavailable"])
+        self.assertEqual((total, [row["fs_id"] for row in rows]), (1, ["2"]))
+        rows, total = self.db.search_games(availability=[])
+        self.assertEqual((rows, total), ([], 0))
+
+        self.db.upsert_games(
+            [GameRecord(fs_id="2", title="Explicitly removed", eshop_removed=True)]
+        )
+        unavailable = self.db.get_game("2")
+        assert unavailable is not None
+        self.assertEqual(unavailable["is_available"], 0)
+
+    def test_added_after_filter_excludes_selected_date(self) -> None:
+        self.db.upsert_games(
+            [GameRecord(fs_id="1", title="On selected date")],
+            now=datetime(2026, 12, 20, 9, 0, 0, tzinfo=timezone.utc),
+        )
+        self.db.upsert_games(
+            [GameRecord(fs_id="2", title="After selected date")],
+            now=datetime(2026, 12, 21, 0, 0, 0, tzinfo=timezone.utc),
+        )
+        self.db.upsert_games(
+            [GameRecord(fs_id="3", title="Before selected date")],
+            now=datetime(2026, 12, 19, 23, 59, 0, tzinfo=timezone.utc),
+        )
+
+        rows, total = self.db.search_games(added_after="2026-12-20")
+        self.assertEqual((total, [row["fs_id"] for row in rows]), (1, ["2"]))
+        with self.assertRaisesRegex(ValueError, "YYYY-MM-DD"):
+            self.db.search_games(added_after="2026-12-20T00:00:00Z")
+
+    def test_existing_database_migrates_availability_as_available(self) -> None:
+        legacy_path = Path(self._tmp.name) / "legacy.db"
+        conn = sqlite3.connect(str(legacy_path))
+        conn.execute(
+            """
+            CREATE TABLE games (
+                fs_id TEXT PRIMARY KEY,
+                title TEXT NOT NULL,
+                nsuid TEXT,
+                publisher TEXT,
+                release_date TEXT,
+                demo_available INTEGER,
+                coop_play INTEGER,
+                has_active_discount INTEGER NOT NULL DEFAULT 0,
+                current_price REAL,
+                discount_percent REAL,
+                added_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL,
+                user_action TEXT
+            )
+            """
+        )
+        conn.execute(
+            """
+            INSERT INTO games (
+                fs_id, title, current_price, added_at, updated_at
+            ) VALUES (?, ?, ?, ?, ?)
+            """,
+            (
+                "legacy",
+                "Existing game",
+                24.99,
+                "2026-01-01T00:00:00Z",
+                "2026-01-01T00:00:00Z",
+            ),
+        )
+        conn.commit()
+        conn.close()
+
+        with GameDatabase(legacy_path) as migrated:
+            game = migrated.get_game("legacy")
+            assert game is not None
+            self.assertEqual(game["is_available"], 1)
+            self.assertEqual(game["lowest_price"], 24.99)
+
+    def test_backup_copies_database_and_retains_twenty(self) -> None:
+        self.db.upsert_games([GameRecord(fs_id="1", title="Backup fixture")])
+        first_backup = self.db.create_backup()
+        with sqlite3.connect(first_backup) as backup_conn:
+            row = backup_conn.execute(
+                "SELECT title FROM games WHERE fs_id = '1'"
+            ).fetchone()
+        self.assertEqual(row, ("Backup fixture",))
+
+        for _ in range(20):
+            self.db.create_backup()
+
+        backups = sorted(first_backup.parent.glob("test-*.db"))
+        self.assertEqual(len(backups), 20)
+        self.assertFalse(first_backup.exists())
+
     def test_user_action_check_constraint(self) -> None:
         self.db.upsert_games([GameRecord(fs_id="1", title="Test Game")])
         for valid in ("Liked", "Disliked", "Neutral", "Bought"):
@@ -118,6 +234,29 @@ class TestDatabase(unittest.TestCase):
         self.assertEqual(g1["has_active_discount"], 0)
         self.assertIsNone(g1["discount_price"])
         self.assertEqual(g1["current_price"], 29.99)
+        self.assertEqual(g1["lowest_price"], 14.99)
+
+    def test_lowest_recorded_price_tracks_minimum_across_updates(self) -> None:
+        self.db.upsert_games(
+            [GameRecord(fs_id="1", title="Price history", nsuid="70010000000001")]
+        )
+        for value in ("19.99", "7.49", "12.99"):
+            self.db.update_prices(
+                [
+                    PriceInfo(
+                        nsuid="70010000000001",
+                        country="DE",
+                        currency="EUR",
+                        regular_price=Decimal(value),
+                        current_price=Decimal(value),
+                    )
+                ]
+            )
+
+        game = self.db.get_game("1")
+        assert game is not None
+        self.assertEqual(game["current_price"], 12.99)
+        self.assertEqual(game["lowest_price"], 7.49)
 
     def test_refresh_run_updates_last_refresh_metadata(self) -> None:
         stats = self.db.start_refresh_run(

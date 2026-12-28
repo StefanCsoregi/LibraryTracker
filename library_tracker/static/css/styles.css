@@ -703,6 +703,37 @@ select {
   gap: 0.75rem;
 }
 
+.reaction-slot {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.game-info-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0.2rem;
+  border: 0;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 1rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.game-info-btn:hover {
+  color: var(--text);
+}
+
+.game-info-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
 .game-title-group {
   min-width: 0;
 }
@@ -767,6 +798,10 @@ select {
   gap: 0.45rem 0.85rem;
   font-size: 0.83rem;
   color: var(--text-secondary);
+}
+
+.platform-date-group {
+  display: contents;
 }
 
 .meta-item {
@@ -909,6 +944,12 @@ select {
   background: rgba(245, 158, 11, 0.12);
   color: #fcd34d;
   border-color: rgba(245, 158, 11, 0.3);
+}
+
+.meta-pill.unavailable {
+  background: rgba(248, 113, 113, 0.12);
+  color: #fca5a5;
+  border-color: rgba(248, 113, 113, 0.35);
 }
 
 /* Action buttons bar above the stretched link */
@@ -1211,8 +1252,75 @@ select {
     padding: 0.8rem;
   }
 
+  .game-content {
+    display: contents;
+  }
+
+  .game-info-panel {
+    position: relative;
+    z-index: 2;
+    padding: 0.7rem 0.8rem;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    background: var(--bg-subtle);
+  }
+
+  .game-info-panel[hidden] {
+    display: none;
+  }
+
+  .game-info-list {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+    gap: 0.65rem 1rem;
+    margin: 0;
+  }
+
+  .game-info-item dt {
+    color: var(--text-muted);
+    font-size: 0.72rem;
+    font-weight: 700;
+  }
+
+  .game-info-item dd {
+    margin: 0.1rem 0 0;
+    color: var(--text-secondary);
+    font-size: 0.82rem;
+    overflow-wrap: anywhere;
+  }
+
   .game-media {
     width: 96px;
+    grid-column: 1;
+    grid-row: 1;
+  }
+
+  .game-content > * {
+    grid-column: 1 / -1;
+  }
+
+  .game-content > .game-top {
+    grid-column: 2;
+  }
+
+  .game-content > .platform-date-row {
+    display: contents;
+  }
+
+  .platform-date-group {
+    display: flex;
+    grid-column: 2;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.45rem;
+  }
+
+  .categories-item {
+    grid-column: 1 / -1;
+  }
+
+  .game-bottom {
+    margin-top: 0;
   }
 
   .game-title {
