@@ -25,7 +25,10 @@ class TestConfig(unittest.TestCase):
         self.assertEqual(cfg.api.price_country, "DE")
         self.assertEqual(cfg.api.search_url, "https://searching.nintendo-europe.com/en/select")
         self.assertEqual(cfg.api.price_url, "https://api.ec.nintendo.com/v1/price")
-        self.assertIsNone(cfg.web.auth.users_secret_ocid)
+        self.assertEqual(
+            cfg.web.auth.users_secret_ocid,
+            "ocid1.vaultsecret.oc1.eu-frankfurt-1.amaaaaaaa6zg52qavdzjoh46vupagcocr4fwjuxcqninjtixjmpkejxzuvza",
+        )
         self.assertEqual(cfg.web.auth.users, ())
 
     def test_vault_secret_ocid_can_be_set_by_environment(self) -> None:
