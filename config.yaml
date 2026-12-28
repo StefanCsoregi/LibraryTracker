@@ -43,7 +43,7 @@ api:
 database:
   # Relative paths are resolved relative to the directory containing this config file.
   # Retained for compatibility with existing catalog databases.
-  path: "data/nintendo_games.db"
+  path: "data/library_tracker.db"
 
 logging:
   level: "INFO"
