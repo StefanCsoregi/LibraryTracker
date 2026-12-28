@@ -67,5 +67,5 @@ web:
   auth:
     # Non-secret OCID of an OCI Vault secret containing the JSON user list.
     # Can also be set with LIBRARY_TRACKER_WEB_USERS_SECRET_OCID in the service environment.
-    users_secret_ocid: null
+    users_secret_ocid: ocid1.vaultsecret.oc1.eu-frankfurt-1.amaaaaaaa6zg52qavdzjoh46vupagcocr4fwjuxcqninjtixjmpkejxzuvza
 
