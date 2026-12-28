@@ -47,12 +47,14 @@
     applyCloseBtn: document.getElementById('apply-close-btn'),
     activeFilterCount: document.getElementById('active-filter-count'),
     toast: document.getElementById('toast'),
+    refreshBtn: document.getElementById('refresh-data-btn'),
   };
 
   let currentPage = 1;
   let searchTimer = null;
   let toastTimer = null;
   let fetchController = null;
+  let refreshPollTimer = null;
 
   function el(tag, className, text) {
     const node = document.createElement(tag);
@@ -70,6 +72,69 @@
     toastTimer = setTimeout(() => {
       els.toast.classList.remove('visible');
     }, 2400);
+  }
+
+  function setRefreshRunning(running) {
+    if (!els.refreshBtn) return;
+    els.refreshBtn.disabled = Boolean(running);
+    els.refreshBtn.classList.toggle('running', Boolean(running));
+    els.refreshBtn.title = running ? 'Data refresh in progress' : 'Refresh data';
+  }
+
+  async function updateRefreshStatus() {
+    if (!els.refreshBtn) return false;
+    try {
+      const resp = await fetch('/api/refresh/status');
+      if (resp.status === 401) return false;
+      if (!resp.ok) return false;
+      const data = await resp.json();
+      setRefreshRunning(data.in_progress);
+      return Boolean(data.in_progress);
+    } catch (_err) {
+      return false;
+    }
+  }
+
+  async function triggerRefresh() {
+    if (!els.refreshBtn || els.refreshBtn.disabled) return;
+    els.refreshBtn.disabled = true;
+    try {
+      const resp = await fetch('/api/refresh', {
+        method: 'POST',
+        headers: { 'X-CSRF-Token': csrfToken },
+      });
+      if (resp.status === 401) {
+        window.location.href = '/login';
+        return;
+      }
+      const data = await resp.json();
+      if (resp.status === 409) {
+        setRefreshRunning(true);
+        showToast(data.error || 'Data refresh is already in progress.', true);
+        startRefreshPolling();
+      } else if (!resp.ok) {
+        throw new Error(data.error || 'Could not start data refresh.');
+      } else {
+        setRefreshRunning(true);
+        showToast('Data refresh started.');
+        startRefreshPolling();
+      }
+    } catch (err) {
+      setRefreshRunning(false);
+      showToast(err.message || 'Could not start data refresh.', true);
+    }
+  }
+
+  function startRefreshPolling() {
+    if (refreshPollTimer) window.clearInterval(refreshPollTimer);
+    refreshPollTimer = window.setInterval(async () => {
+      const stillRunning = await updateRefreshStatus();
+      if (!stillRunning) {
+        window.clearInterval(refreshPollTimer);
+        refreshPollTimer = null;
+        loadGames();
+      }
+    }, 3000);
   }
 
   function formatDateTime(iso) {
@@ -748,6 +813,9 @@
   });
 
   els.resetBtn.addEventListener('click', resetFilters);
+  if (els.refreshBtn) {
+    els.refreshBtn.addEventListener('click', triggerRefresh);
+  }
 
   if (els.openFiltersBtn) els.openFiltersBtn.addEventListener('click', openDrawer);
   if (els.closeFiltersBtn) els.closeFiltersBtn.addEventListener('click', closeDrawer);
@@ -762,4 +830,9 @@
 
   hydrateFromUrl();
   loadGames();
+  if (els.refreshBtn) {
+    updateRefreshStatus().then((running) => {
+      if (running) startRefreshPolling();
+    });
+  }
 })();

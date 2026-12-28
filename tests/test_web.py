@@ -315,6 +315,55 @@ class TestWebApp(unittest.TestCase):
         self.assertEqual(self.client.get("/errors").status_code, 200)
         self.assertEqual(self.client.get("/").status_code, 403)
 
+    def test_refresh_icon_is_admin_only(self) -> None:
+        csrf = self._login()
+        response = self.client.get("/")
+        self.assertEqual(response.status_code, 200)
+        self.assertIn(b'id="refresh-data-btn"', response.data)
+
+        self.client.post("/logout", data={"csrf_token": csrf})
+        self._login("reader", "reader-test-password")
+        response = self.client.get("/")
+        self.assertEqual(response.status_code, 200)
+        self.assertNotIn(b'id="refresh-data-btn"', response.data)
+
+    def test_admin_can_trigger_manual_refresh_and_readers_cannot(self) -> None:
+        csrf = self._login()
+        with patch("library_tracker.web.run_refresh") as mock_refresh:
+            response = self.client.post(
+                "/api/refresh",
+                headers={"X-CSRF-Token": csrf},
+            )
+        self.assertEqual(response.status_code, 202)
+        self.assertEqual(response.get_json()["status"], "started")
+        mock_refresh.assert_called_once_with(
+            self.config,
+            trigger_type="manual:web",
+        )
+
+        self.client.post("/logout", data={"csrf_token": csrf})
+        reader_csrf = self._login("reader", "reader-test-password")
+        response = self.client.post(
+            "/api/refresh",
+            headers={"X-CSRF-Token": reader_csrf},
+        )
+        self.assertEqual(response.status_code, 403)
+
+    def test_manual_refresh_is_rejected_when_already_running(self) -> None:
+        csrf = self._login()
+        with patch("library_tracker.web.is_refresh_running", return_value=True):
+            response = self.client.post(
+                "/api/refresh",
+                headers={"X-CSRF-Token": csrf},
+            )
+        self.assertEqual(response.status_code, 409)
+        self.assertEqual(response.get_json()["status"], "already_running")
+
+    def test_manual_refresh_requires_csrf(self) -> None:
+        self._login()
+        response = self.client.post("/api/refresh")
+        self.assertEqual(response.status_code, 403)
+
     def _csrf_from_session(self) -> str:
         with self.client.session_transaction() as sess:
             return sess["csrf_token"]
