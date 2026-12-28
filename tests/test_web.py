@@ -401,6 +401,17 @@ class TestWebApp(unittest.TestCase):
     def test_all_sorts_and_filters(self) -> None:
         self._login()
 
+        with GameDatabase(self.db_path) as db:
+            with db._conn:
+                db._conn.execute(
+                    "UPDATE games SET added_at = ? WHERE fs_id = '1'",
+                    ("2026-12-22T00:00:00Z",),
+                )
+                db._conn.execute(
+                    "UPDATE games SET added_at = ? WHERE fs_id = '2'",
+                    ("2026-12-20T00:00:00Z",),
+                )
+
         # Price lowest (only Switch 2 & Switch + default actions -> Hollow 4.99, Terranigma 29.99)
         r = self.client.get("/api/games?sort=price_asc").get_json()
         self.assertEqual([g["fs_id"] for g in r["games"]], ["2", "1"])
@@ -415,6 +426,12 @@ class TestWebApp(unittest.TestCase):
 
         # Date oldest
         r = self.client.get("/api/games?sort=date_asc").get_json()
+        self.assertEqual([g["fs_id"] for g in r["games"]], ["2", "1"])
+
+        # Date added
+        r = self.client.get("/api/games?sort=added_desc").get_json()
+        self.assertEqual([g["fs_id"] for g in r["games"]], ["1", "2"])
+        r = self.client.get("/api/games?sort=added_asc").get_json()
         self.assertEqual([g["fs_id"] for g in r["games"]], ["2", "1"])
 
         # Co-op filter

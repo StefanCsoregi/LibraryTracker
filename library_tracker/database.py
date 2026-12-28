@@ -1054,6 +1054,8 @@ class GameDatabase:
             "price_desc": "(games.current_price IS NULL) ASC, games.current_price DESC, games.title COLLATE NOCASE ASC",
             "date_desc": "(games.release_date IS NULL OR games.release_date = '') ASC, games.release_date DESC, games.title COLLATE NOCASE ASC",
             "date_asc": "(games.release_date IS NULL OR games.release_date = '') ASC, games.release_date ASC, games.title COLLATE NOCASE ASC",
+            "added_desc": "games.added_at DESC, games.title COLLATE NOCASE ASC",
+            "added_asc": "games.added_at ASC, games.title COLLATE NOCASE ASC",
         }
         order_sql = order_map.get(sort, order_map["discount_desc"])
 

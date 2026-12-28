@@ -39,6 +39,8 @@ _SORT_OPTIONS = [
     ("price_desc", "Price (highest)"),
     ("date_desc", "Date (newest)"),
     ("date_asc", "Date (oldest)"),
+    ("added_desc", "Date added (newest)"),
+    ("added_asc", "Date added (oldest)"),
 ]
 
 
