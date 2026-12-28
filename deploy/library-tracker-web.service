@@ -11,6 +11,7 @@ Group=ubuntu
 WorkingDirectory=/opt/library_tracker
 Environment=PYTHONUNBUFFERED=1
 Environment=LIBRARY_TRACKER_CONFIG=/opt/library_tracker/config.yaml
+Environment=LIBRARY_TRACKER_WEB_USERS_SECRET_OCID=ocid1.vaultsecret.oc1.eu-frankfurt-1.amaaaaaaa6zg52qavdzjoh46vupagcocr4fwjuxcqninjtixjmpkejxzuvza
 ExecStart=/opt/library_tracker/.venv/bin/gunicorn --workers 1 --threads 1 --bind 127.0.0.1:8080 --timeout 60 wsgi:app
 Restart=always
 RestartSec=10
