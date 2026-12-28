@@ -70,6 +70,7 @@ CREATE TABLE IF NOT EXISTS games (
     discount_end_at TEXT,
     has_active_discount INTEGER NOT NULL DEFAULT 0,
     current_price REAL,
+    lowest_price REAL,
     price_updated_at TEXT,
     price_checked_at TEXT,
 
@@ -154,6 +155,7 @@ _MIGRATION_COLUMNS: dict[str, str] = {
     "players_from_online": "INTEGER",
     "players_to_online": "INTEGER",
     "is_available": "INTEGER NOT NULL DEFAULT 1",
+    "lowest_price": "REAL",
 }
 _BACKUP_RETENTION_COUNT = 20
 
@@ -202,6 +204,7 @@ class GameDatabase:
                     "SELECT name FROM sqlite_master WHERE type='table'"
                 ).fetchall()
             }
+            added_lowest_price = False
             if "games" in existing_tables:
                 existing_cols = {
                     row["name"]
@@ -212,7 +215,17 @@ class GameDatabase:
                         self._conn.execute(
                             f"ALTER TABLE games ADD COLUMN {col_name} {col_def}"
                         )
+                        if col_name == "lowest_price":
+                            added_lowest_price = True
             self._conn.executescript(SCHEMA_SQL)
+            if added_lowest_price:
+                self._conn.execute(
+                    """
+                    UPDATE games
+                    SET lowest_price = current_price
+                    WHERE lowest_price IS NULL AND current_price IS NOT NULL
+                    """
+                )
 
     def create_backup(self) -> Path:
         """Create a consistent SQLite backup and retain the newest twenty copies."""
@@ -488,6 +501,11 @@ class GameDatabase:
                         discount_end_at = ?,
                         has_active_discount = ?,
                         current_price = ?,
+                        lowest_price = CASE
+                            WHEN ? IS NULL THEN lowest_price
+                            WHEN lowest_price IS NULL OR ? < lowest_price THEN ?
+                            ELSE lowest_price
+                        END,
                         price_updated_at = ?,
                         price_checked_at = ?,
                         updated_at = ?
@@ -506,6 +524,9 @@ class GameDatabase:
                         price.discount_start_at,
                         price.discount_end_at,
                         1 if price.has_active_discount else 0,
+                        _decimal_to_float(price.current_price),
+                        _decimal_to_float(price.current_price),
+                        _decimal_to_float(price.current_price),
                         _decimal_to_float(price.current_price),
                         checked_at,
                         checked_at,

@@ -344,6 +344,11 @@
     const reactionSlot = el('div', 'reaction-slot');
     const initialPill = renderReactionPill(game.user_action);
     if (initialPill) reactionSlot.appendChild(initialPill);
+    const infoButton = el('button', 'game-info-btn', 'ℹ️');
+    infoButton.type = 'button';
+    infoButton.setAttribute('aria-label', `Show information for ${game.title}`);
+    infoButton.setAttribute('aria-expanded', 'false');
+    reactionSlot.appendChild(infoButton);
     top.appendChild(reactionSlot);
     content.appendChild(top);
 
@@ -481,6 +486,65 @@
     bottom.appendChild(actionBar);
     bottom.appendChild(el('span', 'store-hint', 'Open in Store ↗'));
     content.appendChild(bottom);
+
+    const infoPanel = el('div', 'game-info-panel');
+    infoPanel.hidden = true;
+    infoPanel.id = `game-info-${game.fs_id}`;
+    infoButton.setAttribute('aria-controls', infoPanel.id);
+    const infoList = el('dl', 'game-info-list');
+    const addInfoItem = (label, value) => {
+      if (value === undefined || value === null || value === '') return;
+      const item = el('div', 'game-info-item');
+      item.appendChild(el('dt', null, label));
+      item.appendChild(el('dd', null, value));
+      infoList.appendChild(item);
+    };
+
+    addInfoItem('Added to library', formatRomanianDateTime(game.added_at));
+    addInfoItem(
+      'Lowest recorded price',
+      formatPrice(game.lowest_price, game.price_currency) || 'Not recorded'
+    );
+    if (game.price_checked_at) {
+      addInfoItem('Last price check', formatRomanianDateTime(game.price_checked_at));
+    }
+    if (game.nsuid) addInfoItem('Store ID', game.nsuid);
+    if (game.developer) addInfoItem('Developer', game.developer);
+    if (game.game_type) addInfoItem('Game type', game.game_type);
+    if (game.source_change_date) {
+      addInfoItem('Source last changed', formatRomanianDateTime(game.source_change_date));
+    }
+    if (game.digital_version !== null) {
+      addInfoItem('Digital version', game.digital_version ? 'Yes' : 'No');
+    }
+    if (game.physical_version !== null) {
+      addInfoItem('Physical version', game.physical_version ? 'Yes' : 'No');
+    }
+    if (game.is_available !== undefined) {
+      addInfoItem(
+        'Availability',
+        game.is_available ? 'Available at source' : 'Unavailable at source'
+      );
+    }
+    if (game.user_action_updated_at) {
+      addInfoItem(
+        'Action last updated',
+        formatRomanianDateTime(game.user_action_updated_at)
+      );
+    }
+    infoPanel.appendChild(infoList);
+    infoButton.addEventListener('click', (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      infoPanel.hidden = !infoPanel.hidden;
+      const isExpanded = !infoPanel.hidden;
+      infoButton.setAttribute('aria-expanded', String(isExpanded));
+      infoButton.setAttribute(
+        'aria-label',
+        `${isExpanded ? 'Hide' : 'Show'} information for ${game.title}`
+      );
+    });
+    content.appendChild(infoPanel);
 
     card.appendChild(content);
     return card;

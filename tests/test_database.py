@@ -135,8 +135,18 @@ class TestDatabase(unittest.TestCase):
             """
         )
         conn.execute(
-            "INSERT INTO games (fs_id, title, added_at, updated_at) VALUES (?, ?, ?, ?)",
-            ("legacy", "Existing game", "2026-01-01T00:00:00Z", "2026-01-01T00:00:00Z"),
+            """
+            INSERT INTO games (
+                fs_id, title, current_price, added_at, updated_at
+            ) VALUES (?, ?, ?, ?, ?)
+            """,
+            (
+                "legacy",
+                "Existing game",
+                24.99,
+                "2026-01-01T00:00:00Z",
+                "2026-01-01T00:00:00Z",
+            ),
         )
         conn.commit()
         conn.close()
@@ -145,6 +155,7 @@ class TestDatabase(unittest.TestCase):
             game = migrated.get_game("legacy")
             assert game is not None
             self.assertEqual(game["is_available"], 1)
+            self.assertEqual(game["lowest_price"], 24.99)
 
     def test_backup_copies_database_and_retains_twenty(self) -> None:
         self.db.upsert_games([GameRecord(fs_id="1", title="Backup fixture")])
@@ -223,6 +234,29 @@ class TestDatabase(unittest.TestCase):
         self.assertEqual(g1["has_active_discount"], 0)
         self.assertIsNone(g1["discount_price"])
         self.assertEqual(g1["current_price"], 29.99)
+        self.assertEqual(g1["lowest_price"], 14.99)
+
+    def test_lowest_recorded_price_tracks_minimum_across_updates(self) -> None:
+        self.db.upsert_games(
+            [GameRecord(fs_id="1", title="Price history", nsuid="70010000000001")]
+        )
+        for value in ("19.99", "7.49", "12.99"):
+            self.db.update_prices(
+                [
+                    PriceInfo(
+                        nsuid="70010000000001",
+                        country="DE",
+                        currency="EUR",
+                        regular_price=Decimal(value),
+                        current_price=Decimal(value),
+                    )
+                ]
+            )
+
+        game = self.db.get_game("1")
+        assert game is not None
+        self.assertEqual(game["current_price"], 12.99)
+        self.assertEqual(game["lowest_price"], 7.49)
 
     def test_refresh_run_updates_last_refresh_metadata(self) -> None:
         stats = self.db.start_refresh_run(

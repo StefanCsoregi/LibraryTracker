@@ -342,6 +342,8 @@ class TestWebApp(unittest.TestCase):
         self.assertTrue(sw2["demo_available"])
         self.assertEqual(sw2["user_action"], "Liked")
         self.assertTrue(sw2["is_available"])
+        self.assertEqual(sw2["lowest_price"], 29.99)
+        self.assertIsNotNone(sw2["added_at"])
 
     def test_availability_filter_defaults_and_explicit_selection(self) -> None:
         self._login()

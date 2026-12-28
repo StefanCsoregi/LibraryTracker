@@ -139,6 +139,8 @@ def _serialize_game(row: dict[str, Any], store_base_url: str) -> dict[str, Any]:
         "categories": display_cats,
         "description": description,
         "publisher": row.get("publisher"),
+        "developer": row.get("developer"),
+        "game_type": row.get("game_type"),
         "pegi": pegi_text,
         "age_rating_value": age_val,
         "coop_play": bool(row.get("coop_play")),
@@ -147,6 +149,16 @@ def _serialize_game(row: dict[str, Any], store_base_url: str) -> dict[str, Any]:
         "online": f"Online ({online_range})" if online_range else None,
         "demo_available": bool(row.get("demo_available")),
         "is_available": bool(row.get("is_available", 1)),
+        "digital_version": (
+            None
+            if row.get("digital_version") is None
+            else bool(row.get("digital_version"))
+        ),
+        "physical_version": (
+            None
+            if row.get("physical_version") is None
+            else bool(row.get("physical_version"))
+        ),
         "price_currency": row.get("price_currency") or "EUR",
         "sales_status": row.get("sales_status"),
         "regular_price": row.get("regular_price"),
@@ -155,9 +167,12 @@ def _serialize_game(row: dict[str, Any], store_base_url: str) -> dict[str, Any]:
         "discount_end_at": row.get("discount_end_at") if has_discount else None,
         "has_active_discount": has_discount,
         "current_price": row.get("current_price"),
+        "lowest_price": row.get("lowest_price"),
+        "price_checked_at": row.get("price_checked_at"),
         "added_at": row.get("added_at"),
         "user_action": row.get("user_action"),
         "user_action_updated_at": row.get("user_action_updated_at"),
+        "source_change_date": row.get("source_change_date"),
     }
 
 
