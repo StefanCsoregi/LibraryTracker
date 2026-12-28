@@ -348,9 +348,11 @@
     content.appendChild(top);
 
     // Row 1: Playable on (Switch 2 distinguished) | Launch date | Categories
-    const row1 = el('div', 'meta-row');
+    const row1 = el('div', 'meta-row platform-date-row');
+    const platformDateGroup = el('div', 'platform-date-group');
     if (Array.isArray(game.systems) && game.systems.length > 0) {
       const sysItem = el('div', 'meta-item');
+      sysItem.classList.add('platform-item');
       const badges = el('div', 'system-badges');
       game.systems.forEach((sys) => {
         let cls = 'sys-badge';
@@ -359,18 +361,21 @@
         badges.appendChild(el('span', cls, sys));
       });
       sysItem.appendChild(badges);
-      row1.appendChild(sysItem);
+      platformDateGroup.appendChild(sysItem);
     }
 
     if (game.launch_date) {
       const dateItem = el('div', 'meta-item');
+      dateItem.classList.add('launch-date-item');
       dateItem.appendChild(el('span', 'meta-label', 'Launch:'));
       dateItem.appendChild(el('span', null, game.launch_date));
-      row1.appendChild(dateItem);
+      platformDateGroup.appendChild(dateItem);
     }
 
+    if (platformDateGroup.childNodes.length > 0) row1.appendChild(platformDateGroup);
     if (Array.isArray(game.categories) && game.categories.length > 0) {
       const catItem = el('div', 'meta-item');
+      catItem.classList.add('categories-item');
       catItem.appendChild(el('span', 'meta-label', 'Categories:'));
       catItem.appendChild(el('span', 'cat-list', game.categories.map(formatCategory).join(', ')));
       row1.appendChild(catItem);

@@ -769,6 +769,10 @@ select {
   color: var(--text-secondary);
 }
 
+.platform-date-group {
+  display: contents;
+}
+
 .meta-item {
   display: inline-flex;
   align-items: center;
@@ -1217,8 +1221,42 @@ select {
     padding: 0.8rem;
   }
 
+  .game-content {
+    display: contents;
+  }
+
   .game-media {
     width: 96px;
+    grid-column: 1;
+    grid-row: 1;
+  }
+
+  .game-content > * {
+    grid-column: 1 / -1;
+  }
+
+  .game-content > .game-top {
+    grid-column: 2;
+  }
+
+  .game-content > .platform-date-row {
+    display: contents;
+  }
+
+  .platform-date-group {
+    display: flex;
+    grid-column: 2;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.45rem;
+  }
+
+  .categories-item {
+    grid-column: 1 / -1;
+  }
+
+  .game-bottom {
+    margin-top: 0;
   }
 
   .game-title {
