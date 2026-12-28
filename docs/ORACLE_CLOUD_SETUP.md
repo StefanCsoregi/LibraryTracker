@@ -80,36 +80,86 @@ python3 -m unittest discover -s tests -v
 
 ---
 
-## 5. Review `config.yaml`
+## 5. Create the OCI Vault user secret
+
+The web app reads its users from OCI Vault at startup using the VM's instance-principal identity. No usernames or passwords belong in `config.yaml` or the service file. The refresh scheduler does not need access to this secret.
+
+1. In the OCI Console, open **Identity & Security** → **Vault** and create/select a vault and encryption key in the VM's region.
+2. Open **Secrets** → **Create secret**. Give it a name such as `librarytracker-web-users`, select the vault and key, and enter the following JSON as the secret contents (replace the example values with unique usernames and strong passwords):
+
+   ```json
+   {
+     "users": [
+       {
+         "username": "owner",
+         "password": "replace-with-a-unique-strong-password",
+         "is_admin": true,
+         "areas": []
+       },
+       {
+         "username": "reader",
+         "password": "replace-with-another-unique-strong-password",
+         "is_admin": false,
+         "areas": ["library"]
+       }
+     ]
+   }
+   ```
+
+   Supported areas are `library` and `errors`. Admin users can access both areas regardless of their `areas` list. Non-admin users need each area they should visit listed explicitly.
+
+3. Copy the secret's **OCID** from its details page.
+4. Create an OCI **dynamic group** for the VM. For example, name it `LibraryTrackerInstances` and use a matching rule for this instance:
+
+   ```text
+   instance.id = '<YOUR_INSTANCE_OCID>'
+   ```
+
+5. Add an IAM policy in the compartment containing the secret:
+
+   ```text
+   Allow dynamic-group LibraryTrackerInstances to read secret-bundles in compartment <SECRET_COMPARTMENT>
+   ```
+
+   If the VM and secret are in different compartments, create the policy in the secret's compartment and keep the dynamic group name exact.
+
+6. Configure the web service to use the secret OCID. Edit `/etc/systemd/system/nintendo-tracker-web.service` and add this line in its `[Service]` section (do not put the secret JSON or password in this environment variable):
+
+   ```ini
+   Environment=NINTENDO_WEB_USERS_SECRET_OCID=<YOUR_SECRET_OCID>
+   ```
+
+   The same OCID can instead be set as `web.auth.users_secret_ocid` in `config.yaml`. Protect the config file and service file from untrusted local users.
+
+   `config.yaml` contains only ordinary app settings and the optional Vault secret OCID:
+
+   ```yaml
+   schedule:
+     timezone: "UTC"
+     refresh_times:
+       - name: "Refresh 1"
+         time: "04:00"
+       - name: "Refresh 2"
+         time: "16:00"
+   web:
+     host: "0.0.0.0"
+     port: 8080
+     page_size: 25
+     auth:
+       users_secret_ocid: null
+   ```
+
+   Set the schedule timezone independently if the scheduled refresh times should also use Romania's timezone; the web header always displays timestamps in `Europe/Bucharest`.
+
+When adding, removing, or changing users, create a new secret version in the OCI Console and restart the web service to load it:
 
 ```bash
-nano /opt/nintendo_store_tracker/config.yaml
+sudo systemctl daemon-reload
+sudo systemctl restart nintendo-tracker-web
+sudo journalctl -u nintendo-tracker-web -n 50 --no-pager
 ```
 
-Key sections:
-
-```yaml
-schedule:
-  timezone: "UTC" # e.g. "Europe/Bucharest"
-  refresh_times:
-    - name: "Refresh 1"
-      time: "04:00"   # 4 AM
-    - name: "Refresh 2"
-      time: "16:00"   # 4 PM
-  run_on_startup_if_empty: true
-
-web:
-  host: "0.0.0.0"
-  port: 8080
-  page_size: 25
-  store_base_url: "https://www.nintendo.com"
-  secure_cookie: false   # Set to true when serving behind HTTPS (Caddy/Nginx)
-  auth:
-    username: 'nintendogameslib'
-    password: 'L18r4ryG4m3$F0rTh3N!nt3nd0'
-```
-
-> **Security tip:** You can override credentials with environment variables (`NINTENDO_WEB_USERNAME`, `NINTENDO_WEB_PASSWORD`, `NINTENDO_WEB_SECRET_KEY`) and restrict file permissions with `chmod 600 config.yaml`. Keep single quotes around the password in YAML so `$` and `!` are treated literally.
+The `oci` Python SDK is installed from `requirements.txt`; the SDK uses instance principals, so do not configure OCI API keys on the VM.
 
 ---
 
@@ -189,7 +239,7 @@ sudo systemctl enable --now nintendo-tracker-web
 sudo systemctl status nintendo-tracker-web
 ```
 
-Open `http://<YOUR_PUBLIC_IP>:8080` in your browser (desktop or mobile!) and sign in with the credentials from `config.yaml` and the captcha code.
+Open `http://<YOUR_PUBLIC_IP>:8080` in your browser (desktop or mobile!) and sign in with one of the users stored in the Vault secret and the captcha code.
 
 ### Quick Test Without `systemd`
 

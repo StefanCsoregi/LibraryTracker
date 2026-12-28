@@ -15,7 +15,8 @@ Built to run reliably on an **Oracle Cloud Always Free Linux VM** (ARM64 Ampere 
 - **Refresh error tracking**: All refresh/pricing errors are saved in `refresh_errors` with read/unread state.
 
 ### Web Application (Dark Theme, Mobile-Friendly)
-- **Login with captcha**: Username/password stored in `config.yaml` (`web.auth`) plus a pure-Python SVG captcha shared across workers in SQLite, CSRF protection, and `HttpOnly` session cookies.
+- **Multi-user login with captcha**: User credentials and per-user access settings are loaded from an OCI Vault secret; a user can be an admin or be granted access to the Library and/or Errors areas. Captcha state is shared across workers in SQLite, with CSRF protection and `HttpOnly` session cookies.
+- **Romania-local refresh time**: The last refresh timestamp is shown in the `Europe/Bucharest` timezone.
 - **Last refresh banner**: Always visible in the sticky top header with status indicator.
 - **Paginated games list**: Configurable via `web.page_size` (default: **25** games per page).
 - **Rich game cards**:
@@ -54,7 +55,9 @@ python3 main.py web
 python3 main.py daemon
 ```
 
-For full **Oracle Cloud Linux** deployment instructions (VCN ingress rules, firewall, `systemd` services for both daemon and gunicorn web app, HTTPS with Caddy), see [docs/ORACLE_CLOUD_SETUP.md](docs/ORACLE_CLOUD_SETUP.md).
+For full **Oracle Cloud Linux** deployment instructions (including creating the Vault secret, configuring instance-principal access, VCN ingress rules, firewall, `systemd` services, and HTTPS with Caddy), see [docs/ORACLE_CLOUD_SETUP.md](docs/ORACLE_CLOUD_SETUP.md).
+
+The web server requires `NINTENDO_WEB_USERS_SECRET_OCID` and an OCI compute instance principal that can read that Vault secret; it intentionally does not fall back to credentials in the config file or environment variables.
 
 ## CLI Commands
 

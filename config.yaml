@@ -63,9 +63,8 @@ web:
   session_lifetime_hours: 168
   captcha_length: 5
   captcha_ttl_seconds: 300
-  # Login credentials (single-quoted so '$' and '!' are treated literally by YAML).
-  # Can also be overridden with NINTENDO_WEB_USERNAME and NINTENDO_WEB_PASSWORD env vars.
   auth:
-    username: 'nintendogameslib'
-    password: 'L18r4ryG4m3$F0rTh3N!nt3nd0'
+    # Non-secret OCID of an OCI Vault secret containing the JSON user list.
+    # Can also be set with NINTENDO_WEB_USERS_SECRET_OCID in the service environment.
+    users_secret_ocid: null
 

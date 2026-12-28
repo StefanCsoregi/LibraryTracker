@@ -104,11 +104,21 @@ class LoggingConfig:
 
 
 @dataclass(frozen=True)
-class WebAuthConfig:
-    """Login credentials stored in config.yaml (overridable via environment variables)."""
+class WebUserConfig:
+    """A user allowed to sign in to the web application."""
 
-    username: str = "nintendogameslib"
-    password: str = "L18r4ryG4m3$F0rTh3N!nt3nd0"
+    username: str
+    password: str
+    is_admin: bool = False
+    areas: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class WebAuthConfig:
+    """OCI Vault reference and optional injected users for tests."""
+
+    users_secret_ocid: str | None = None
+    users: tuple[WebUserConfig, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -305,14 +315,15 @@ def load_config(path: str | Path = "config.yaml") -> AppConfig:
         raise ValueError("web.session_lifetime_hours must be >= 1.")
 
     raw_auth = raw_web.get("auth") or {}
-    auth_username = os.environ.get("NINTENDO_WEB_USERNAME") or str(
-        raw_auth.get("username", WebAuthConfig.username)
+    if {"username", "password", "users"} & raw_auth.keys():
+        raise ValueError(
+            "Login credentials or user lists are not allowed in config.yaml. Store users "
+            "in OCI Vault and set web.auth.users_secret_ocid."
+        )
+    users_secret_ocid = (
+        os.environ.get("NINTENDO_WEB_USERS_SECRET_OCID")
+        or raw_auth.get("users_secret_ocid")
     )
-    auth_password = os.environ.get("NINTENDO_WEB_PASSWORD") or str(
-        raw_auth.get("password", WebAuthConfig.password)
-    )
-    if not auth_username or not auth_password:
-        raise ValueError("web.auth.username and web.auth.password must be non-empty.")
 
     web_cfg = WebConfig(
         host=web_host,
@@ -324,7 +335,9 @@ def load_config(path: str | Path = "config.yaml") -> AppConfig:
         session_lifetime_hours=session_hours,
         captcha_length=captcha_length,
         captcha_ttl_seconds=captcha_ttl,
-        auth=WebAuthConfig(username=auth_username, password=auth_password),
+        auth=WebAuthConfig(
+            users_secret_ocid=str(users_secret_ocid).strip() if users_secret_ocid else None
+        ),
     )
 
     return AppConfig(

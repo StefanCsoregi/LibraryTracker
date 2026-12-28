@@ -81,6 +81,21 @@
     });
   }
 
+  function formatRomanianDateTime(iso) {
+    if (!iso) return 'Never';
+    const dt = new Date(iso);
+    if (Number.isNaN(dt.getTime())) return iso;
+    return dt.toLocaleString('ro-RO', {
+      year: 'numeric',
+      month: 'short',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      timeZone: 'Europe/Bucharest',
+      timeZoneName: 'short',
+    });
+  }
+
   function formatShortDate(iso) {
     if (!iso) return '';
     const dt = new Date(iso);
@@ -115,7 +130,7 @@
   function updateLastRefreshDisplay(iso) {
     if (!els.lastRefresh) return;
     els.lastRefresh.dataset.iso = iso || '';
-    els.lastRefresh.textContent = iso ? formatDateTime(iso) : 'Never';
+    els.lastRefresh.textContent = formatRomanianDateTime(iso);
   }
 
   function updateUnreadBadge(count) {

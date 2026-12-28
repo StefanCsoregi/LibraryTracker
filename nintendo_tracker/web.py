@@ -23,6 +23,7 @@ from flask import (
     url_for,
 )
 
+from .auth import load_users_from_oci
 from .captcha import generate_captcha_code, render_captcha_svg
 from .config import AppConfig, load_config
 from .database import GameDatabase
@@ -200,6 +201,16 @@ def create_app(
     else:
         app_config = config
 
+    users = app_config.web.auth.users
+    if not users:
+        secret_ocid = app_config.web.auth.users_secret_ocid
+        if not secret_ocid:
+            raise RuntimeError(
+                "Web authentication is not configured. Set "
+                "NINTENDO_WEB_USERS_SECRET_OCID to an OCI Vault secret OCID."
+            )
+        users = load_users_from_oci(secret_ocid)
+
     pkg_dir = Path(__file__).resolve().parent
     app = Flask(
         __name__,
@@ -207,6 +218,7 @@ def create_app(
         static_folder=str(pkg_dir / "static"),
     )
     app.config["APP_CONFIG"] = app_config
+    app.config["AUTH_USERS"] = users
     app.secret_key = _load_or_create_secret_key(app_config)
     app.config.update(
         SESSION_COOKIE_HTTPONLY=True,
@@ -233,16 +245,23 @@ def create_app(
         response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
         return response
 
-    def login_required(view: Callable[..., Any]) -> Callable[..., Any]:
-        @wraps(view)
-        def wrapped(*args: Any, **kwargs: Any) -> Any:
-            if not session.get("authenticated"):
-                if request.path.startswith("/api/"):
-                    return jsonify({"error": "Authentication required."}), 401
-                return redirect(url_for("login", next=request.full_path.rstrip("?")))
-            return view(*args, **kwargs)
+    def login_required(area: str | None) -> Callable[[Callable[..., Any]], Callable[..., Any]]:
+        def decorate(view: Callable[..., Any]) -> Callable[..., Any]:
+            @wraps(view)
+            def wrapped(*args: Any, **kwargs: Any) -> Any:
+                if not session.get("authenticated"):
+                    if request.path.startswith("/api/"):
+                        return jsonify({"error": "Authentication required."}), 401
+                    return redirect(url_for("login", next=request.full_path.rstrip("?")))
+                if area and not session.get("is_admin") and area not in session.get("areas", []):
+                    if request.path.startswith("/api/"):
+                        return jsonify({"error": "You do not have access to this area."}), 403
+                    return "You do not have access to this area.", 403
+                return view(*args, **kwargs)
 
-        return wrapped
+            return wrapped
+
+        return decorate
 
     @app.get("/health")
     def health() -> Response:
@@ -289,17 +308,22 @@ def create_app(
             elif not db.verify_and_consume_captcha(captcha_id, captcha_value):
                 error = "Invalid or expired captcha code. Please try again."
             else:
-                user_ok = hmac.compare_digest(
-                    username_value, app_config.web.auth.username
+                matched_user = next(
+                    (
+                        user
+                        for user in users
+                        if hmac.compare_digest(username_value, user.username)
+                        and hmac.compare_digest(password_value, user.password)
+                    ),
+                    None,
                 )
-                pass_ok = hmac.compare_digest(
-                    password_value, app_config.web.auth.password
-                )
-                if user_ok and pass_ok:
+                if matched_user is not None:
                     session.clear()
                     session.permanent = True
                     session["authenticated"] = True
-                    session["username"] = username_value
+                    session["username"] = matched_user.username
+                    session["is_admin"] = matched_user.is_admin
+                    session["areas"] = list(matched_user.areas)
                     session["csrf_token"] = secrets.token_urlsafe(32)
                     return redirect(next_url)
                 error = "Invalid username or password."
@@ -314,7 +338,7 @@ def create_app(
         )
 
     @app.post("/logout")
-    @login_required
+    @login_required(None)
     def logout() -> Any:
         if not _validate_csrf():
             return jsonify({"error": "Invalid CSRF token."}), 403
@@ -322,7 +346,7 @@ def create_app(
         return redirect(url_for("login"))
 
     @app.get("/")
-    @login_required
+    @login_required("library")
     def library() -> str:
         db = get_db()
         stats = db.get_stats()
@@ -330,6 +354,8 @@ def create_app(
         return render_template(
             "library.html",
             username=session.get("username", ""),
+            is_admin=session.get("is_admin", False),
+            user_areas=session.get("areas", []),
             csrf_token=_ensure_csrf_token(),
             last_refresh_at=stats["last_refresh_at"],
             last_refresh_status=stats["last_refresh_status"],
@@ -346,13 +372,15 @@ def create_app(
         )
 
     @app.get("/errors")
-    @login_required
+    @login_required("errors")
     def errors_page() -> str:
         db = get_db()
         stats = db.get_stats()
         return render_template(
             "errors.html",
             username=session.get("username", ""),
+            is_admin=session.get("is_admin", False),
+            user_areas=session.get("areas", []),
             csrf_token=_ensure_csrf_token(),
             last_refresh_at=stats["last_refresh_at"],
             last_refresh_status=stats["last_refresh_status"],
@@ -362,7 +390,7 @@ def create_app(
         )
 
     @app.get("/api/filters")
-    @login_required
+    @login_required("library")
     def api_filters() -> Response:
         db = get_db()
         opts = db.get_filter_options()
@@ -377,7 +405,7 @@ def create_app(
         )
 
     @app.get("/api/games")
-    @login_required
+    @login_required("library")
     def api_games() -> Response:
         db = get_db()
 
@@ -465,7 +493,7 @@ def create_app(
         )
 
     @app.post("/api/games/<fs_id>/action")
-    @login_required
+    @login_required("library")
     def api_set_action(fs_id: str) -> Any:
         if not _validate_csrf():
             return jsonify({"error": "Invalid CSRF token."}), 403
@@ -501,7 +529,7 @@ def create_app(
         )
 
     @app.get("/api/errors")
-    @login_required
+    @login_required("errors")
     def api_errors() -> Response:
         db = get_db()
         unread_only = request.args.get("unread_only") in {"1", "true"}
@@ -518,7 +546,7 @@ def create_app(
         )
 
     @app.post("/api/errors/<int:error_id>/read")
-    @login_required
+    @login_required("errors")
     def api_mark_error_read(error_id: int) -> Any:
         if not _validate_csrf():
             return jsonify({"error": "Invalid CSRF token."}), 403
@@ -535,7 +563,7 @@ def create_app(
         )
 
     @app.post("/api/errors/read-all")
-    @login_required
+    @login_required("errors")
     def api_mark_all_errors_read() -> Any:
         if not _validate_csrf():
             return jsonify({"error": "Invalid CSRF token."}), 403
