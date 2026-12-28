@@ -92,7 +92,7 @@ class StoreApiConfig:
 class DatabaseConfig:
     """SQLite database configuration."""
 
-    path: Path = Path("data/nintendo_games.db")
+    path: Path = Path("data/library_tracker.db")
 
 
 @dataclass(frozen=True)
@@ -270,7 +270,7 @@ def load_config(path: str | Path = "config.yaml") -> AppConfig:
 
     # Database
     raw_db = data.get("database") or {}
-    db_path = _resolve_relative_path(str(raw_db.get("path", "data/nintendo_games.db")), base_dir)
+    db_path = _resolve_relative_path(str(raw_db.get("path", "data/library_tracker.db")), base_dir)
     db_cfg = DatabaseConfig(path=db_path)
 
     # Logging
