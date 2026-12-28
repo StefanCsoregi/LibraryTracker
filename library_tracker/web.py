@@ -31,6 +31,7 @@ from .models import UserAction, utc_now
 
 _DEFAULT_SYSTEMS = ["Nintendo Switch 2", "Nintendo Switch"]
 _DEFAULT_ACTIONS = ["Liked", "Neutral", "No action"]
+_DEFAULT_AVAILABILITY = ["Available"]
 _ALL_FILTER_ACTIONS = ["Liked", "Neutral", "No action", "Bought", "Disliked"]
 _SORT_OPTIONS = [
     ("discount_desc", "Discount % (highest)"),
@@ -145,6 +146,7 @@ def _serialize_game(row: dict[str, Any], store_base_url: str) -> dict[str, Any]:
         "local_wireless": f"Local Wireless ({local_range})" if local_range else None,
         "online": f"Online ({online_range})" if online_range else None,
         "demo_available": bool(row.get("demo_available")),
+        "is_available": bool(row.get("is_available", 1)),
         "price_currency": row.get("price_currency") or "EUR",
         "sales_status": row.get("sales_status"),
         "regular_price": row.get("regular_price"),
@@ -367,6 +369,7 @@ def create_app(
             default_systems=_DEFAULT_SYSTEMS,
             all_actions=_ALL_FILTER_ACTIONS,
             default_actions=_DEFAULT_ACTIONS,
+            default_availability=_DEFAULT_AVAILABILITY,
             sort_options=_SORT_OPTIONS,
             active_nav="library",
         )
@@ -401,6 +404,7 @@ def create_app(
                 "default_systems": _DEFAULT_SYSTEMS,
                 "all_actions": _ALL_FILTER_ACTIONS,
                 "default_actions": _DEFAULT_ACTIONS,
+                "default_availability": _DEFAULT_AVAILABILITY,
             }
         )
 
@@ -421,6 +425,8 @@ def create_app(
         systems = _get_list_param("systems", _DEFAULT_SYSTEMS)
         genres = _get_list_param("genres", None)
         actions = _get_list_param("actions", _DEFAULT_ACTIONS)
+        availability = _get_list_param("availability", _DEFAULT_AVAILABILITY)
+        added_after = request.args.get("added_after", "").strip() or None
 
         discounted_only = request.args.get("discounted") in {"1", "true", "on"}
         coop_only = request.args.get("coop") in {"1", "true", "on"}
@@ -449,6 +455,8 @@ def create_app(
                 search=search or None,
                 systems=systems,
                 genres=genres,
+                availability=availability,
+                added_after=added_after,
                 discounted_only=discounted_only,
                 coop_only=coop_only,
                 local_multiplayer_only=local_mp_only,
@@ -468,6 +476,8 @@ def create_app(
                 search=search or None,
                 systems=systems,
                 genres=genres,
+                availability=availability,
+                added_after=added_after,
                 discounted_only=discounted_only,
                 coop_only=coop_only,
                 local_multiplayer_only=local_mp_only,

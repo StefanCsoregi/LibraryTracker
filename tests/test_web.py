@@ -190,6 +190,7 @@ class TestWebApp(unittest.TestCase):
                 ],
                 now=datetime(2026, 12, 26, 12, 0, 0, tzinfo=timezone.utc),
             )
+            db.reconcile_catalog_availability(["1", "2", "4", "5"])
             db.set_user_action("1", UserAction.LIKED)
             db.set_user_action("4", UserAction.BOUGHT)
             db.set_user_action("5", UserAction.DISLIKED)
@@ -340,6 +341,60 @@ class TestWebApp(unittest.TestCase):
         self.assertEqual(sw2["online"], "Online (2-8)")
         self.assertTrue(sw2["demo_available"])
         self.assertEqual(sw2["user_action"], "Liked")
+        self.assertTrue(sw2["is_available"])
+
+    def test_availability_filter_defaults_and_explicit_selection(self) -> None:
+        self._login()
+        default_response = self.client.get("/api/games?systems=Nintendo+3DS")
+        self.assertEqual(default_response.status_code, 200)
+        self.assertEqual(default_response.get_json()["games"], [])
+
+        unavailable_response = self.client.get(
+            "/api/games?systems=Nintendo+3DS&availability=Unavailable"
+        )
+        self.assertEqual(unavailable_response.status_code, 200)
+        games = unavailable_response.get_json()["games"]
+        self.assertEqual([game["fs_id"] for game in games], ["3"])
+        self.assertFalse(games[0]["is_available"])
+
+        empty_response = self.client.get(
+            "/api/games?systems=Nintendo+3DS&availability_explicit=1"
+        )
+        self.assertEqual(empty_response.status_code, 200)
+        self.assertEqual(empty_response.get_json()["games"], [])
+
+        library_page = self.client.get("/")
+        self.assertRegex(
+            library_page.data.decode(),
+            r'name="availability"\s+value="Available"\s+checked',
+        )
+
+    def test_added_after_filter_in_api_and_library_page(self) -> None:
+        self._login()
+        with GameDatabase(self.db_path) as db:
+            with db._conn:
+                db._conn.executemany(
+                    "UPDATE games SET added_at = ? WHERE fs_id = ?",
+                    [
+                        ("2026-12-20T12:00:00Z", "1"),
+                        ("2026-12-21T00:00:00Z", "2"),
+                    ],
+                )
+
+        response = self.client.get("/api/games?added_after=2026-12-20")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            [game["fs_id"] for game in response.get_json()["games"]],
+            ["2"],
+        )
+        invalid_response = self.client.get(
+            "/api/games?added_after=2026-12-20T12:00:00Z"
+        )
+        self.assertEqual(invalid_response.status_code, 400)
+
+        library_page = self.client.get("/")
+        self.assertIn(b'type="date"', library_page.data)
+        self.assertIn(b'id="filter-added-after"', library_page.data)
 
     def test_all_sorts_and_filters(self) -> None:
         self._login()
@@ -381,7 +436,9 @@ class TestWebApp(unittest.TestCase):
         self.assertEqual([g["fs_id"] for g in r["games"]], ["1"])
 
         # System filter including 3DS
-        r = self.client.get("/api/games?systems=Nintendo+3DS").get_json()
+        r = self.client.get(
+            "/api/games?systems=Nintendo+3DS&availability=Unavailable"
+        ).get_json()
         self.assertEqual([g["fs_id"] for g in r["games"]], ["3"])
 
         # Action filter for Bought & Disliked

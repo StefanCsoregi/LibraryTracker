@@ -12,6 +12,9 @@
   const defaultActions = Array.isArray(boot.defaultActions)
     ? boot.defaultActions
     : ['Liked', 'Neutral', 'No action'];
+  const defaultAvailability = Array.isArray(boot.defaultAvailability)
+    ? boot.defaultAvailability
+    : ['Available'];
   const placeholderImg = boot.placeholderImg || '';
 
   const ACTION_META = {
@@ -29,6 +32,7 @@
     demo: document.getElementById('filter-demo'),
     coop: document.getElementById('filter-coop'),
     localMp: document.getElementById('filter-local-mp'),
+    addedAfter: document.getElementById('filter-added-after'),
     sort: document.getElementById('sort-select'),
     list: document.getElementById('games-list'),
     pagination: document.getElementById('pagination'),
@@ -166,6 +170,7 @@
     if (els.demo.checked) params.set('demo', '1');
     if (els.coop.checked) params.set('coop', '1');
     if (els.localMp.checked) params.set('local_mp', '1');
+    if (els.addedAfter.value) params.set('added_after', els.addedAfter.value);
 
     if (hasAnyCheckboxes('systems')) {
       const systems = getCheckedValues('systems');
@@ -186,6 +191,13 @@
       params.set('actions_explicit', '1');
     }
 
+    const availability = getCheckedValues('availability');
+    if (availability.length > 0) {
+      availability.forEach((value) => params.append('availability', value));
+    } else {
+      params.set('availability_explicit', '1');
+    }
+
     params.set('sort', els.sort.value || 'discount_desc');
     params.set('page', String(currentPage));
     params.set('page_size', String(pageSize));
@@ -196,6 +208,7 @@
     if (!els.activeFilterCount) return;
     let count = 0;
     if (els.search.value.trim()) count += 1;
+    if (els.addedAfter.value) count += 1;
     if (els.discounted.checked) count += 1;
     if (els.demo.checked) count += 1;
     if (els.coop.checked) count += 1;
@@ -210,6 +223,10 @@
     const defAct = defaultActions.slice().sort().join('|');
     if (actions !== defAct) count += 1;
 
+    const availability = getCheckedValues('availability').slice().sort().join('|');
+    const defAvailability = defaultAvailability.slice().sort().join('|');
+    if (availability !== defAvailability) count += 1;
+
     els.activeFilterCount.textContent = count > 0 ? `(${count})` : '';
   }
 
@@ -220,6 +237,7 @@
     if (params.get('demo') === '1') els.demo.checked = true;
     if (params.get('coop') === '1') els.coop.checked = true;
     if (params.get('local_mp') === '1') els.localMp.checked = true;
+    if (params.has('added_after')) els.addedAfter.value = params.get('added_after') || '';
 
     if (params.has('systems')) {
       setCheckedValues('systems', params.getAll('systems'));
@@ -235,6 +253,12 @@
       setCheckedValues('actions', params.getAll('actions'));
     } else if (params.get('actions_explicit') === '1') {
       setCheckedValues('actions', []);
+    }
+
+    if (params.has('availability')) {
+      setCheckedValues('availability', params.getAll('availability'));
+    } else if (params.get('availability_explicit') === '1') {
+      setCheckedValues('availability', []);
     }
 
     if (params.has('sort')) {
@@ -254,9 +278,11 @@
     els.demo.checked = false;
     els.coop.checked = false;
     els.localMp.checked = false;
+    els.addedAfter.value = '';
     setCheckedValues('systems', defaultSystems);
     setCheckedValues('genres', []);
     setCheckedValues('actions', defaultActions);
+    setCheckedValues('availability', defaultAvailability);
     els.sort.value = 'discount_desc';
     currentPage = 1;
     loadGames();
@@ -392,6 +418,9 @@
 
     // Row 2: Publisher | PEGI X | Co-op | Single System (X-Y) | Local Wireless (X-Y) | Online (X-Y)
     const row2 = el('div', 'meta-row');
+    if (game.is_available === false) {
+      row2.appendChild(el('span', 'meta-pill unavailable', 'Unavailable at source'));
+    }
     if (game.publisher) {
       const pubItem = el('div', 'meta-item');
       pubItem.appendChild(el('span', 'meta-label', 'Publisher:'));

@@ -57,6 +57,95 @@ class TestDatabase(unittest.TestCase):
         self.assertEqual(game200["added_at"], "2026-12-21T16:00:00Z")
         self.assertIsNone(game200["user_action"])
 
+    def test_availability_reconciliation_and_filtering(self) -> None:
+        self.db.upsert_games(
+            [
+                GameRecord(fs_id="1", title="Available"),
+                GameRecord(fs_id="2", title="Removed from catalog"),
+            ]
+        )
+        changed = self.db.reconcile_catalog_availability(
+            ["1"],
+            now=datetime(2026, 12, 26, 4, 0, 0, tzinfo=timezone.utc),
+        )
+        self.assertEqual(changed, 1)
+
+        available = self.db.get_game("1")
+        unavailable = self.db.get_game("2")
+        assert available is not None and unavailable is not None
+        self.assertEqual(available["is_available"], 1)
+        self.assertEqual(unavailable["is_available"], 0)
+        self.assertEqual(
+            unavailable["updated_at"], "2026-12-26T04:00:00Z"
+        )
+
+        rows, total = self.db.search_games(availability=["Available"])
+        self.assertEqual((total, [row["fs_id"] for row in rows]), (1, ["1"]))
+        rows, total = self.db.search_games(availability=["Unavailable"])
+        self.assertEqual((total, [row["fs_id"] for row in rows]), (1, ["2"]))
+        rows, total = self.db.search_games(availability=[])
+        self.assertEqual((rows, total), ([], 0))
+
+        self.db.upsert_games(
+            [GameRecord(fs_id="2", title="Explicitly removed", eshop_removed=True)]
+        )
+        unavailable = self.db.get_game("2")
+        assert unavailable is not None
+        self.assertEqual(unavailable["is_available"], 0)
+
+    def test_added_after_filter_excludes_selected_date(self) -> None:
+        self.db.upsert_games(
+            [GameRecord(fs_id="1", title="On selected date")],
+            now=datetime(2026, 12, 20, 9, 0, 0, tzinfo=timezone.utc),
+        )
+        self.db.upsert_games(
+            [GameRecord(fs_id="2", title="After selected date")],
+            now=datetime(2026, 12, 21, 0, 0, 0, tzinfo=timezone.utc),
+        )
+        self.db.upsert_games(
+            [GameRecord(fs_id="3", title="Before selected date")],
+            now=datetime(2026, 12, 19, 23, 59, 0, tzinfo=timezone.utc),
+        )
+
+        rows, total = self.db.search_games(added_after="2026-12-20")
+        self.assertEqual((total, [row["fs_id"] for row in rows]), (1, ["2"]))
+        with self.assertRaisesRegex(ValueError, "YYYY-MM-DD"):
+            self.db.search_games(added_after="2026-12-20T00:00:00Z")
+
+    def test_existing_database_migrates_availability_as_available(self) -> None:
+        legacy_path = Path(self._tmp.name) / "legacy.db"
+        conn = sqlite3.connect(str(legacy_path))
+        conn.execute(
+            """
+            CREATE TABLE games (
+                fs_id TEXT PRIMARY KEY,
+                title TEXT NOT NULL,
+                nsuid TEXT,
+                publisher TEXT,
+                release_date TEXT,
+                demo_available INTEGER,
+                coop_play INTEGER,
+                has_active_discount INTEGER NOT NULL DEFAULT 0,
+                current_price REAL,
+                discount_percent REAL,
+                added_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL,
+                user_action TEXT
+            )
+            """
+        )
+        conn.execute(
+            "INSERT INTO games (fs_id, title, added_at, updated_at) VALUES (?, ?, ?, ?)",
+            ("legacy", "Existing game", "2026-01-01T00:00:00Z", "2026-01-01T00:00:00Z"),
+        )
+        conn.commit()
+        conn.close()
+
+        with GameDatabase(legacy_path) as migrated:
+            game = migrated.get_game("legacy")
+            assert game is not None
+            self.assertEqual(game["is_available"], 1)
+
     def test_user_action_check_constraint(self) -> None:
         self.db.upsert_games([GameRecord(fs_id="1", title="Test Game")])
         for valid in ("Liked", "Disliked", "Neutral", "Bought"):

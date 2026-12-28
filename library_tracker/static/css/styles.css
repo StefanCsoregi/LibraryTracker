@@ -911,6 +911,12 @@ select {
   border-color: rgba(245, 158, 11, 0.3);
 }
 
+.meta-pill.unavailable {
+  background: rgba(248, 113, 113, 0.12);
+  color: #fca5a5;
+  border-color: rgba(248, 113, 113, 0.35);
+}
+
 /* Action buttons bar above the stretched link */
 .game-bottom {
   display: flex;

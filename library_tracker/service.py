@@ -68,6 +68,8 @@ def run_refresh(
 
         fetched_nsuids: list[str] = []
         seen_nsuids: set[str] = set()
+        catalog_fs_ids: set[str] = set()
+        available_fs_ids: set[str] = set()
         errors: list[str] = []
 
         try:
@@ -82,6 +84,9 @@ def run_refresh(
                 stats.games_updated += updated
 
                 for game in games_page:
+                    catalog_fs_ids.add(game.fs_id)
+                    if game.eshop_removed is not True:
+                        available_fs_ids.add(game.fs_id)
                     if game.nsuid and game.nsuid not in seen_nsuids:
                         seen_nsuids.add(game.nsuid)
                         fetched_nsuids.append(game.nsuid)
@@ -95,6 +100,17 @@ def run_refresh(
                     stats.games_added,
                     stats.games_updated,
                 )
+
+            if (
+                max_games is None
+                and stats.total_found > 0
+                and len(catalog_fs_ids) == stats.total_found
+            ):
+                changed = database.reconcile_catalog_availability(available_fs_ids)
+                if changed:
+                    logger.info(
+                        "Marked %d catalog game(s) unavailable", changed
+                    )
 
             # Clear any stale active discounts whose end_datetime has already passed
             expired_count = database.expire_stale_discounts()

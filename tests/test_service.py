@@ -33,6 +33,70 @@ class _FakeClient:
 
 
 class TestRefreshService(unittest.TestCase):
+    def test_full_refresh_marks_missing_and_explicitly_removed_games_unavailable(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            db_path = Path(tmp) / "games.db"
+            cfg = AppConfig(database=DatabaseConfig(path=db_path))
+            with GameDatabase(db_path) as db:
+                db.upsert_games(
+                    [
+                        GameRecord(fs_id="1", title="Still available"),
+                        GameRecord(fs_id="2", title="No longer in catalog"),
+                        GameRecord(fs_id="3", title="Absent from catalog"),
+                    ]
+                )
+
+            client = _FakeClient(
+                pages=[
+                    (
+                        2,
+                        0,
+                        [
+                            GameRecord(fs_id="1", title="Still available"),
+                            GameRecord(
+                                fs_id="2",
+                                title="Explicitly removed",
+                                eshop_removed=True,
+                            ),
+                        ],
+                    )
+                ],
+                prices_by_batch=lambda _ids: [],
+            )
+            stats = run_refresh(cfg, client=client, skip_prices=True)
+            self.assertEqual(stats.status, "success")
+
+            with GameDatabase(db_path) as db:
+                self.assertEqual(db.get_game("1")["is_available"], 1)
+                self.assertEqual(db.get_game("2")["is_available"], 0)
+                self.assertEqual(db.get_game("3")["is_available"], 0)
+
+    def test_partial_catalog_refresh_does_not_change_availability(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            db_path = Path(tmp) / "games.db"
+            cfg = AppConfig(database=DatabaseConfig(path=db_path))
+            with GameDatabase(db_path) as db:
+                db.upsert_games(
+                    [
+                        GameRecord(fs_id="1", title="Fetched"),
+                        GameRecord(fs_id="2", title="Not fetched"),
+                    ]
+                )
+
+            client = _FakeClient(
+                pages=[(2, 0, [GameRecord(fs_id="1", title="Fetched")])],
+                prices_by_batch=lambda _ids: [],
+            )
+            run_refresh(cfg, client=client, max_games=1, skip_prices=True)
+
+            with GameDatabase(db_path) as db:
+                self.assertEqual(db.get_game("1")["is_available"], 1)
+                self.assertEqual(db.get_game("2")["is_available"], 1)
+
+            run_refresh(cfg, client=client, skip_prices=True)
+            with GameDatabase(db_path) as db:
+                self.assertEqual(db.get_game("2")["is_available"], 1)
+
     def test_two_consecutive_refreshes_preserve_added_at_and_action(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             db_path = Path(tmp) / "games.db"
