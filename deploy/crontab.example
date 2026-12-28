@@ -1,10 +1,10 @@
 # Alternative to running `daemon` via systemd: schedule `run-once` using cron.
 # Open crontab editor with: crontab -e
-# Note: Adjust the paths below if your app is installed somewhere other than /opt/nintendo_store_tracker.
+# Note: Adjust the paths below if your app is installed somewhere other than /opt/library_tracker.
 # Cron uses the server's local timezone (check with `timedatectl`).
 
 # Refresh 1: 4:00 AM daily
-0 4 * * * /opt/nintendo_store_tracker/.venv/bin/python /opt/nintendo_store_tracker/main.py -c /opt/nintendo_store_tracker/config.yaml run-once >> /opt/nintendo_store_tracker/logs/cron.log 2>&1
+0 4 * * * /opt/library_tracker/.venv/bin/python /opt/library_tracker/main.py -c /opt/library_tracker/config.yaml run-once >> /opt/library_tracker/logs/cron.log 2>&1
 
 # Refresh 2: 4:00 PM daily
-0 16 * * * /opt/nintendo_store_tracker/.venv/bin/python /opt/nintendo_store_tracker/main.py -c /opt/nintendo_store_tracker/config.yaml run-once >> /opt/nintendo_store_tracker/logs/cron.log 2>&1
+0 16 * * * /opt/library_tracker/.venv/bin/python /opt/library_tracker/main.py -c /opt/library_tracker/config.yaml run-once >> /opt/library_tracker/logs/cron.log 2>&1

@@ -167,7 +167,7 @@ def _bool_to_int(value: bool | None) -> int | None:
 
 
 class GameDatabase:
-    """SQLite repository for Nintendo store games, pricing, errors, and web helpers."""
+    """SQLite repository for catalog games, pricing, errors, and web helpers."""
 
     def __init__(self, db_path: str | Path) -> None:
         self.db_path = Path(db_path)

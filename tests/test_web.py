@@ -11,8 +11,8 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from nintendo_tracker.client import parse_game_doc
-from nintendo_tracker.config import (
+from library_tracker.client import parse_game_doc
+from library_tracker.config import (
     AppConfig,
     DatabaseConfig,
     WebAuthConfig,
@@ -20,9 +20,9 @@ from nintendo_tracker.config import (
     WebUserConfig,
     load_config,
 )
-from nintendo_tracker.database import GameDatabase
-from nintendo_tracker.models import GameRecord, PriceInfo, UserAction
-from nintendo_tracker.web import create_app
+from library_tracker.database import GameDatabase
+from library_tracker.models import GameRecord, PriceInfo, UserAction
+from library_tracker.web import create_app
 
 REPO_CONFIG = Path(__file__).resolve().parent.parent / "config.yaml"
 
@@ -246,13 +246,13 @@ class TestWebApp(unittest.TestCase):
             return sess["csrf_token"]
 
     def test_repo_config_has_page_size_and_no_login_credentials(self) -> None:
-        with patch.dict(os.environ, {"NINTENDO_WEB_USERS_SECRET_OCID": ""}):
+        with patch.dict(os.environ, {"LIBRARY_TRACKER_WEB_USERS_SECRET_OCID": ""}):
             cfg = load_config(REPO_CONFIG)
         self.assertEqual(cfg.web.page_size, 25)
         self.assertEqual(cfg.web.auth.users, ())
 
     def test_web_app_requires_users_or_vault_secret(self) -> None:
-        with self.assertRaisesRegex(RuntimeError, "NINTENDO_WEB_USERS_SECRET_OCID"):
+        with self.assertRaisesRegex(RuntimeError, "LIBRARY_TRACKER_WEB_USERS_SECRET_OCID"):
             create_app(config=AppConfig())
 
     def test_unauthenticated_redirects_and_api_returns_401(self) -> None:

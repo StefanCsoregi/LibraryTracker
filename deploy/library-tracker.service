@@ -1,5 +1,5 @@
 [Unit]
-Description=Nintendo Store Tracker Daemon
+Description=LibraryTracker Refresh Daemon
 After=network-online.target
 Wants=network-online.target
 
@@ -8,8 +8,8 @@ Type=simple
 # Change User/Group if you run on Oracle Linux (e.g. opc) instead of Ubuntu (ubuntu)
 User=ubuntu
 Group=ubuntu
-WorkingDirectory=/opt/nintendo_store_tracker
-ExecStart=/opt/nintendo_store_tracker/.venv/bin/python /opt/nintendo_store_tracker/main.py -c /opt/nintendo_store_tracker/config.yaml daemon
+WorkingDirectory=/opt/library_tracker
+ExecStart=/opt/library_tracker/.venv/bin/python /opt/library_tracker/main.py -c /opt/library_tracker/config.yaml daemon
 Restart=always
 RestartSec=15
 StandardOutput=journal

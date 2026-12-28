@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import unittest
 
-from nintendo_tracker.auth import parse_users_secret
+from library_tracker.auth import parse_users_secret
 
 
 class TestVaultUsers(unittest.TestCase):

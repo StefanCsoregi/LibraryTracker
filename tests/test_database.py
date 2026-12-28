@@ -9,8 +9,8 @@ import sqlite3
 import tempfile
 import unittest
 
-from nintendo_tracker.database import GameDatabase
-from nintendo_tracker.models import GameRecord, PriceInfo, UserAction
+from library_tracker.database import GameDatabase
+from library_tracker.models import GameRecord, PriceInfo, UserAction
 
 
 class TestDatabase(unittest.TestCase):

@@ -1,4 +1,4 @@
-"""Flask web application for browsing, filtering, sorting, and managing the Nintendo library."""
+"""Flask web application for browsing, filtering, sorting, and managing the game library."""
 
 from __future__ import annotations
 
@@ -196,7 +196,7 @@ def create_app(
 ) -> Flask:
     """Create and configure the Flask web application."""
     if config is None:
-        resolved_path = config_path or os.environ.get("NINTENDO_TRACKER_CONFIG") or "config.yaml"
+        resolved_path = config_path or os.environ.get("LIBRARY_TRACKER_CONFIG") or "config.yaml"
         app_config = load_config(resolved_path)
     else:
         app_config = config
@@ -207,7 +207,7 @@ def create_app(
         if not secret_ocid:
             raise RuntimeError(
                 "Web authentication is not configured. Set "
-                "NINTENDO_WEB_USERS_SECRET_OCID to an OCI Vault secret OCID."
+                "LIBRARY_TRACKER_WEB_USERS_SECRET_OCID to an OCI Vault secret OCID."
             )
         users = load_users_from_oci(secret_ocid)
 

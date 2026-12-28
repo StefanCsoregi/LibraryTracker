@@ -1,4 +1,4 @@
-"""Data models and enums for Nintendo Store Tracker."""
+"""Data models and enums for LibraryTracker."""
 
 from __future__ import annotations
 
@@ -59,7 +59,7 @@ def parse_iso_datetime(value: str | None) -> datetime | None:
 
 @dataclass
 class GameRecord:
-    """Normalized game metadata extracted from the Nintendo Europe search API."""
+    """Normalized metadata extracted from the configured store search API."""
 
     fs_id: str
     title: str

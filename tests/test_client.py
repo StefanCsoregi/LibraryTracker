@@ -1,4 +1,4 @@
-"""Tests for NintendoStoreClient parsing, pagination, discounts, and retries."""
+"""Tests for StoreClient parsing, pagination, discounts, and retries."""
 
 from __future__ import annotations
 
@@ -7,12 +7,12 @@ from decimal import Decimal
 import unittest
 from unittest.mock import MagicMock, patch
 
-from nintendo_tracker.client import (
-    NintendoStoreClient,
+from library_tracker.client import (
+    StoreClient,
     parse_game_doc,
     parse_price_entry,
 )
-from nintendo_tracker.config import NintendoApiConfig
+from library_tracker.config import StoreApiConfig
 
 
 class TestClientParsing(unittest.TestCase):
@@ -109,7 +109,7 @@ class TestClientParsing(unittest.TestCase):
 
 class TestClientPaginationAndRetries(unittest.TestCase):
     def test_iter_game_pages_advances_start_and_rows(self) -> None:
-        cfg = NintendoApiConfig(page_size=2, request_delay_seconds=0)
+        cfg = StoreApiConfig(page_size=2, request_delay_seconds=0)
         session = MagicMock()
 
         def make_resp(num_found: int, start: int, docs: list[dict]) -> MagicMock:
@@ -125,7 +125,7 @@ class TestClientPaginationAndRetries(unittest.TestCase):
             make_resp(3, 2, [{"fs_id": "3", "title": "Game 3"}]),
         ]
 
-        client = NintendoStoreClient(cfg, session=session)
+        client = StoreClient(cfg, session=session)
         pages = list(client.iter_game_pages())
         self.assertEqual(len(pages), 2)
         self.assertEqual(pages[0][0], 3)
@@ -140,9 +140,9 @@ class TestClientPaginationAndRetries(unittest.TestCase):
         self.assertEqual(calls[1].kwargs["params"]["start"], 2)
         self.assertEqual(calls[1].kwargs["params"]["rows"], 2)
 
-    @patch("nintendo_tracker.client.time.sleep")
+    @patch("library_tracker.client.time.sleep")
     def test_retries_on_http_429(self, mock_sleep: MagicMock) -> None:
-        cfg = NintendoApiConfig(max_retries=2, retry_backoff_seconds=0.5, request_delay_seconds=0)
+        cfg = StoreApiConfig(max_retries=2, retry_backoff_seconds=0.5, request_delay_seconds=0)
         session = MagicMock()
 
         resp_429 = MagicMock(status_code=429, headers={"Retry-After": "1"})
@@ -150,7 +150,7 @@ class TestClientPaginationAndRetries(unittest.TestCase):
         resp_200.json.return_value = {"country": "DE", "prices": []}
         session.get.side_effect = [resp_429, resp_200]
 
-        client = NintendoStoreClient(cfg, session=session)
+        client = StoreClient(cfg, session=session)
         prices = client.fetch_prices_batch(["70010000000443"])
         self.assertEqual(prices, [])
         self.assertEqual(session.get.call_count, 2)

@@ -57,7 +57,7 @@ def list_upcoming_runs(
 
 
 class DailyScheduler:
-    """Runs Nintendo store refreshes at configured daily times until stopped."""
+    """Runs store refreshes at configured daily times until stopped."""
 
     def __init__(
         self,

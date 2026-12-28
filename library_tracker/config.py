@@ -1,4 +1,4 @@
-"""Configuration loader and validator for Nintendo Store Tracker."""
+"""Configuration loader and validator for LibraryTracker."""
 
 from __future__ import annotations
 
@@ -70,8 +70,8 @@ class ScheduleConfig:
 
 
 @dataclass(frozen=True)
-class NintendoApiConfig:
-    """Nintendo store search and pricing API settings."""
+class StoreApiConfig:
+    """Store catalog and pricing API settings."""
 
     search_url: str = "https://searching.nintendo-europe.com/en/select"
     search_query: str = "*"
@@ -85,7 +85,7 @@ class NintendoApiConfig:
     request_delay_seconds: float = 0.2
     max_retries: int = 3
     retry_backoff_seconds: float = 2.0
-    user_agent: str = "NintendoStoreTracker/1.0 (+https://github.com/example/nintendo-store-tracker)"
+    user_agent: str = "LibraryTracker/1.0 (+https://github.com/StefanCsoregi/LibraryTracker)"
 
 
 @dataclass(frozen=True)
@@ -142,7 +142,7 @@ class AppConfig:
     """Top-level application configuration."""
 
     schedule: ScheduleConfig = field(default_factory=ScheduleConfig)
-    api: NintendoApiConfig = field(default_factory=NintendoApiConfig)
+    api: StoreApiConfig = field(default_factory=StoreApiConfig)
     database: DatabaseConfig = field(default_factory=DatabaseConfig)
     logging: LoggingConfig = field(default_factory=LoggingConfig)
     web: WebConfig = field(default_factory=WebConfig)
@@ -252,12 +252,12 @@ def load_config(path: str | Path = "config.yaml") -> AppConfig:
     if len(country) != 2 or not country.isalpha():
         raise ValueError("api.price_country must be a 2-letter ISO country code (e.g. 'DE').")
 
-    api_cfg = NintendoApiConfig(
-        search_url=str(raw_api.get("search_url", NintendoApiConfig.search_url)).strip(),
+    api_cfg = StoreApiConfig(
+        search_url=str(raw_api.get("search_url", StoreApiConfig.search_url)).strip(),
         search_query=str(raw_api.get("search_query", "*")).strip(),
         search_filter_query=str(raw_api.get("search_filter_query", "type:GAME")).strip(),
         page_size=page_size,
-        price_url=str(raw_api.get("price_url", NintendoApiConfig.price_url)).strip(),
+        price_url=str(raw_api.get("price_url", StoreApiConfig.price_url)).strip(),
         price_country=country,
         price_lang=str(raw_api.get("price_lang", "en")).strip().lower(),
         price_batch_size=price_batch_size,
@@ -265,7 +265,7 @@ def load_config(path: str | Path = "config.yaml") -> AppConfig:
         request_delay_seconds=delay,
         max_retries=max_retries,
         retry_backoff_seconds=retry_backoff,
-        user_agent=str(raw_api.get("user_agent", NintendoApiConfig.user_agent)).strip(),
+        user_agent=str(raw_api.get("user_agent", StoreApiConfig.user_agent)).strip(),
     )
 
     # Database
@@ -299,7 +299,7 @@ def load_config(path: str | Path = "config.yaml") -> AppConfig:
     if not store_base_url.startswith(("http://", "https://")):
         raise ValueError("web.store_base_url must start with http:// or https://.")
 
-    secret_key_raw = os.environ.get("NINTENDO_WEB_SECRET_KEY") or raw_web.get("secret_key")
+    secret_key_raw = os.environ.get("LIBRARY_TRACKER_WEB_SECRET_KEY") or raw_web.get("secret_key")
     secret_key = str(secret_key_raw).strip() if secret_key_raw else None
 
     captcha_length = int(raw_web.get("captcha_length", WebConfig.captcha_length))
@@ -321,7 +321,7 @@ def load_config(path: str | Path = "config.yaml") -> AppConfig:
             "in OCI Vault and set web.auth.users_secret_ocid."
         )
     users_secret_ocid = (
-        os.environ.get("NINTENDO_WEB_USERS_SECRET_OCID")
+        os.environ.get("LIBRARY_TRACKER_WEB_USERS_SECRET_OCID")
         or raw_auth.get("users_secret_ocid")
     )
 

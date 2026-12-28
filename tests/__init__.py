@@ -1,1 +1,1 @@
-"""Unit tests for Nintendo Store Tracker."""
+"""Unit tests for LibraryTracker."""

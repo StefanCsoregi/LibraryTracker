@@ -10,7 +10,7 @@ from typing import Any, Iterator
 
 import requests
 
-from .config import NintendoApiConfig
+from .config import StoreApiConfig
 from .models import GameRecord, PriceInfo, format_utc_iso, parse_iso_datetime, utc_now
 
 logger = logging.getLogger(__name__)
@@ -18,8 +18,8 @@ logger = logging.getLogger(__name__)
 _RETRYABLE_STATUS_CODES = {429, 500, 502, 503, 504}
 
 
-class NintendoApiError(RuntimeError):
-    """Raised when a Nintendo API request fails after exhausting retries."""
+class StoreApiError(RuntimeError):
+    """Raised when a store API request fails after exhausting retries."""
 
 
 def _as_str_list(value: Any) -> list[str]:
@@ -212,11 +212,11 @@ def parse_price_entry(
     )
 
 
-class NintendoStoreClient:
+class StoreClient:
     """Client with retries and polite pacing for Nintendo Europe APIs."""
 
     def __init__(
-        self, config: NintendoApiConfig, session: requests.Session | None = None
+        self, config: StoreApiConfig, session: requests.Session | None = None
     ) -> None:
         self.config = config
         self.session = session or requests.Session()
@@ -271,7 +271,7 @@ class NintendoStoreClient:
                     continue
                 break
 
-        raise NintendoApiError(f"Failed GET {url} after {self.config.max_retries + 1} attempts: {last_error}")
+        raise StoreApiError(f"Failed GET {url} after {self.config.max_retries + 1} attempts: {last_error}")
 
     def iter_game_pages(
         self, max_games: int | None = None

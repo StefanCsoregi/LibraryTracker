@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Sign In — LibraryTracker</title>
   <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='img/favicon.svg') }}">
-  <meta name="description" content="Sign in to LibraryTracker to browse your Nintendo games library, prices, and discounts.">
+  <meta name="description" content="Sign in to LibraryTracker to browse your games library, prices, and discounts.">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800&display=swap" rel="stylesheet">
@@ -17,7 +17,7 @@
       <span class="brand-mark" aria-hidden="true">LT</span>
       <h1 class="login-title">LibraryTracker</h1>
     </div>
-    <p class="login-subtitle">Sign in to access your Nintendo Store games library.</p>
+    <p class="login-subtitle">Sign in to access your games library.</p>
 
     {% if error %}
       <div class="alert alert-error" role="alert" id="login-error">{{ error }}</div>

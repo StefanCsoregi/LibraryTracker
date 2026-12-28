@@ -1,5 +1,5 @@
 [Unit]
-Description=Nintendo Store Tracker Web App (LibraryTracker)
+Description=LibraryTracker Web App
 After=network-online.target
 Wants=network-online.target
 
@@ -8,10 +8,10 @@ Type=simple
 # Change User/Group to opc if you run on Oracle Linux instead of Ubuntu
 User=ubuntu
 Group=ubuntu
-WorkingDirectory=/opt/nintendo_store_tracker
+WorkingDirectory=/opt/library_tracker
 Environment=PYTHONUNBUFFERED=1
-Environment=NINTENDO_TRACKER_CONFIG=/opt/nintendo_store_tracker/config.yaml
-ExecStart=/opt/nintendo_store_tracker/.venv/bin/gunicorn --workers 1 --threads 1 --bind 127.0.0.1:8080 --timeout 60 wsgi:app
+Environment=LIBRARY_TRACKER_CONFIG=/opt/library_tracker/config.yaml
+ExecStart=/opt/library_tracker/.venv/bin/gunicorn --workers 1 --threads 1 --bind 127.0.0.1:8080 --timeout 60 wsgi:app
 Restart=always
 RestartSec=10
 StandardOutput=journal

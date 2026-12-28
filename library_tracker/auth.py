@@ -64,7 +64,7 @@ def parse_users_secret(payload: str) -> tuple[WebUserConfig, ...]:
 def load_users_from_oci(secret_ocid: str) -> tuple[WebUserConfig, ...]:
     """Read and decode the current user list from OCI Vault using instance principals."""
     if not secret_ocid.strip():
-        raise ValueError("NINTENDO_WEB_USERS_SECRET_OCID must not be empty.")
+        raise ValueError("LIBRARY_TRACKER_WEB_USERS_SECRET_OCID must not be empty.")
 
     import oci
 
