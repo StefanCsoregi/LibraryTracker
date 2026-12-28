@@ -297,6 +297,11 @@ sudo systemctl restart library-tracker-web
 
 ## 9. Viewing Logs, Updating, and Backups
 
+Before each refresh, the service creates a consistent SQLite backup in
+`data/backups/library/`. It keeps the 20 most recent backups and removes older
+ones automatically. Keep enough disk space available for the database and its
+backups.
+
 ```bash
 # Live logs
 sudo journalctl -u library-tracker -f

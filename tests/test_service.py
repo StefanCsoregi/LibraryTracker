@@ -33,6 +33,25 @@ class _FakeClient:
 
 
 class TestRefreshService(unittest.TestCase):
+    def test_refresh_creates_backup_before_recording_run(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            db_path = Path(tmp) / "games.db"
+            cfg = AppConfig(database=DatabaseConfig(path=db_path))
+            with GameDatabase(db_path) as db:
+                db.upsert_games([GameRecord(fs_id="1", title="Existing game")])
+
+            client = _FakeClient(
+                pages=[(1, 0, [GameRecord(fs_id="1", title="Updated game")])],
+                prices_by_batch=lambda _ids: [],
+            )
+            run_refresh(cfg, client=client, skip_prices=True)
+
+            backups = list((db_path.parent / "backups" / db_path.stem).glob("*.db"))
+            self.assertEqual(len(backups), 1)
+            with GameDatabase(backups[0]) as backup_db:
+                self.assertEqual(backup_db.get_game("1")["title"], "Existing game")
+                self.assertEqual(backup_db.get_refresh_history(limit=5), [])
+
     def test_full_refresh_marks_missing_and_explicitly_removed_games_unavailable(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             db_path = Path(tmp) / "games.db"

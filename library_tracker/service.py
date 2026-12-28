@@ -53,10 +53,26 @@ def run_refresh(
         owns_db = db is None
         owns_client = client is None
         database = db or GameDatabase(config.database.path)
-        api_client = client or StoreClient(config.api)
+        try:
+            backup_path = database.create_backup()
+            logger.info("Created refresh database backup: %s", backup_path)
+            api_client = client or StoreClient(config.api)
+        except Exception:
+            if owns_db:
+                database.close()
+            raise
 
         start_monotonic = time.monotonic()
-        stats = database.start_refresh_run(trigger_type=trigger_type, started_at=utc_now())
+        try:
+            stats = database.start_refresh_run(
+                trigger_type=trigger_type, started_at=utc_now()
+            )
+        except Exception:
+            if owns_client:
+                api_client.close()
+            if owns_db:
+                database.close()
+            raise
         logger.info(
             "Starting store refresh (run_id=%s, trigger=%s, country=%s, max_games=%s, skip_prices=%s)",
             stats.run_id,

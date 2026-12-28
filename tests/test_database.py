@@ -146,6 +146,22 @@ class TestDatabase(unittest.TestCase):
             assert game is not None
             self.assertEqual(game["is_available"], 1)
 
+    def test_backup_copies_database_and_retains_twenty(self) -> None:
+        self.db.upsert_games([GameRecord(fs_id="1", title="Backup fixture")])
+        first_backup = self.db.create_backup()
+        with sqlite3.connect(first_backup) as backup_conn:
+            row = backup_conn.execute(
+                "SELECT title FROM games WHERE fs_id = '1'"
+            ).fetchone()
+        self.assertEqual(row, ("Backup fixture",))
+
+        for _ in range(20):
+            self.db.create_backup()
+
+        backups = sorted(first_backup.parent.glob("test-*.db"))
+        self.assertEqual(len(backups), 20)
+        self.assertFalse(first_backup.exists())
+
     def test_user_action_check_constraint(self) -> None:
         self.db.upsert_games([GameRecord(fs_id="1", title="Test Game")])
         for valid in ("Liked", "Disliked", "Neutral", "Bought"):

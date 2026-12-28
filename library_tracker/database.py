@@ -155,6 +155,7 @@ _MIGRATION_COLUMNS: dict[str, str] = {
     "players_to_online": "INTEGER",
     "is_available": "INTEGER NOT NULL DEFAULT 1",
 }
+_BACKUP_RETENTION_COUNT = 20
 
 
 def _decimal_to_float(value: Decimal | None) -> float | None:
@@ -212,6 +213,47 @@ class GameDatabase:
                             f"ALTER TABLE games ADD COLUMN {col_name} {col_def}"
                         )
             self._conn.executescript(SCHEMA_SQL)
+
+    def create_backup(self) -> Path:
+        """Create a consistent SQLite backup and retain the newest twenty copies."""
+        backup_dir = self.db_path.parent / "backups" / self.db_path.stem
+        backup_dir.mkdir(parents=True, exist_ok=True)
+
+        timestamp = utc_now().strftime("%Y%m%dT%H%M%S.%fZ")
+        suffix = self.db_path.suffix or ".db"
+        backup_path = backup_dir / f"{self.db_path.stem}-{timestamp}{suffix}"
+        duplicate = 1
+        while backup_path.exists():
+            backup_path = backup_dir / (
+                f"{self.db_path.stem}-{timestamp}-{duplicate:03d}{suffix}"
+            )
+            duplicate += 1
+
+        destination = sqlite3.connect(str(backup_path))
+        try:
+            try:
+                self._conn.backup(destination)
+            finally:
+                destination.close()
+        except Exception:
+            backup_path.unlink(missing_ok=True)
+            raise
+        backup_path.chmod(0o600)
+
+        backups = sorted(
+            (
+                path
+                for path in backup_dir.iterdir()
+                if path.is_file()
+                and path.name.startswith(f"{self.db_path.stem}-")
+                and path.suffix == suffix
+            ),
+            key=lambda path: path.name,
+        )
+        for expired_backup in backups[:-_BACKUP_RETENTION_COUNT]:
+            expired_backup.unlink()
+
+        return backup_path
 
     def upsert_games(
         self, games: Iterable[GameRecord], now: datetime | None = None
