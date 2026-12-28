@@ -851,6 +851,13 @@ class GameDatabase:
         ).fetchall()
         return [dict(row) for row in rows]
 
+    def is_refresh_in_progress(self) -> bool:
+        """Return whether a refresh run is recorded as currently running."""
+        row = self._conn.execute(
+            "SELECT 1 FROM refresh_runs WHERE status = 'running' LIMIT 1"
+        ).fetchone()
+        return row is not None
+
     def get_game(self, identifier: str) -> dict[str, Any] | None:
         """Look up a game by fs_id or nsuid."""
         row = self._conn.execute(

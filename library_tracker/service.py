@@ -37,6 +37,24 @@ def _refresh_lock(lock_path: Path) -> Iterator[None]:
             fcntl.flock(lock_file.fileno(), fcntl.LOCK_UN)
 
 
+def is_refresh_running(config: AppConfig) -> bool:
+    """Return whether another process currently holds the refresh lock."""
+    lock_path = config.database.path.with_suffix(config.database.path.suffix + ".lock")
+    lock_path.parent.mkdir(parents=True, exist_ok=True)
+    lock_file = lock_path.open("w", encoding="utf-8")
+    try:
+        fcntl.flock(lock_file.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        return True
+    finally:
+        try:
+            fcntl.flock(lock_file.fileno(), fcntl.LOCK_UN)
+        except OSError:
+            pass
+        lock_file.close()
+    return False
+
+
 def run_refresh(
     config: AppConfig,
     *,

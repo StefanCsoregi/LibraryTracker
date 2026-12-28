@@ -10,6 +10,7 @@ import os
 from pathlib import Path
 import secrets
 from typing import Any, Callable
+import threading
 
 from flask import (
     Flask,
@@ -28,6 +29,11 @@ from .captcha import generate_captcha_code, render_captcha_svg
 from .config import AppConfig, load_config
 from .database import GameDatabase
 from .models import UserAction, utc_now
+from .service import (
+    RefreshAlreadyRunningError,
+    is_refresh_running,
+    run_refresh,
+)
 
 _DEFAULT_SYSTEMS = ["Nintendo Switch 2", "Nintendo Switch"]
 _DEFAULT_ACTIONS = ["Liked", "Neutral", "No action"]
@@ -251,6 +257,21 @@ def create_app(
             g.db = GameDatabase(app_config.database.path)
         return g.db
 
+    refresh_state_lock = threading.Lock()
+    refresh_state = {"in_progress": False}
+
+    def refresh_is_in_progress() -> bool:
+        with refresh_state_lock:
+            if refresh_state["in_progress"]:
+                return True
+        try:
+            if is_refresh_running(app_config):
+                return True
+        except OSError:
+            pass
+        db = get_db()
+        return db.is_refresh_in_progress()
+
     @app.teardown_appcontext
     def close_db(_exc: BaseException | None) -> None:
         db = g.pop("db", None)
@@ -363,6 +384,75 @@ def create_app(
             return jsonify({"error": "Invalid CSRF token."}), 403
         session.clear()
         return redirect(url_for("login"))
+
+    def admin_required(view: Callable[..., Any]) -> Callable[..., Any]:
+        @wraps(view)
+        def wrapped(*args: Any, **kwargs: Any) -> Any:
+            if not session.get("authenticated"):
+                return jsonify({"error": "Authentication required."}), 401
+            if not session.get("is_admin"):
+                return jsonify({"error": "Administrator access required."}), 403
+            return view(*args, **kwargs)
+
+        return wrapped
+
+    @app.get("/api/refresh/status")
+    @login_required(None)
+    def api_refresh_status() -> Response:
+        in_progress = refresh_is_in_progress()
+        db = get_db()
+        return jsonify(
+            {
+                "in_progress": in_progress,
+                "last_refresh_at": db.get_last_refresh_at(),
+            }
+        )
+
+    @app.post("/api/refresh")
+    @admin_required
+    def api_refresh() -> Any:
+        if not _validate_csrf():
+            return jsonify({"error": "Invalid CSRF token."}), 403
+
+        with refresh_state_lock:
+            if refresh_state["in_progress"] or is_refresh_running(app_config):
+                return jsonify(
+                    {
+                        "status": "already_running",
+                        "error": "A data refresh is already in progress.",
+                    }
+                ), 409
+            refresh_state["in_progress"] = True
+
+        def execute_refresh() -> None:
+            try:
+                run_refresh(app_config, trigger_type="manual:web")
+            except RefreshAlreadyRunningError:
+                pass
+            except Exception:
+                app.logger.exception("Manual web data refresh failed")
+            finally:
+                with refresh_state_lock:
+                    refresh_state["in_progress"] = False
+
+        if app.config["TESTING"]:
+            execute_refresh()
+            status = "started"
+        else:
+            threading.Thread(
+                target=execute_refresh,
+                name="library-tracker-manual-refresh",
+                daemon=True,
+            ).start()
+            status = "started"
+
+        return jsonify(
+            {
+                "status": status,
+                "in_progress": True,
+                "message": "Data refresh started.",
+            }
+        ), 202
 
     @app.get("/")
     @login_required("library")
