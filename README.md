@@ -1,6 +1,8 @@
-# LibraryTracker (Nintendo Store Tracker)
+# LibraryTracker
 
-A lightweight Python data aggregator and **mobile-friendly dark-theme web app** that tracks games from the Nintendo Europe Store, fetches EUR prices and active discounts from the Nintendo eShop pricing API, stores everything in SQLite, lets you record personal actions (`Liked`, `Disliked`, `Neutral`, `Bought`), and logs refresh errors you can review and mark as read.
+A lightweight Python data aggregator and **mobile-friendly dark-theme web app** that tracks games from a configured store, fetches prices and active discounts, stores everything in SQLite, lets you record personal actions (`Liked`, `Disliked`, `Neutral`, `Bought`), and logs refresh errors you can review and mark as read.
+
+The current store integration uses the Nintendo Europe catalog and pricing APIs. Store-specific URLs, system names, and metadata remain in the integration and configuration.
 
 Built to run reliably on an **Oracle Cloud Always Free Linux VM** (ARM64 Ampere A1 or AMD E2.1.Micro).
 
@@ -20,14 +22,14 @@ Built to run reliably on an **Oracle Cloud Always Free Linux VM** (ARM64 Ampere 
 - **Last refresh banner**: Always visible in the sticky top header with status indicator.
 - **Paginated games list**: Configurable via `web.page_size` (default: **25** games per page).
 - **Rich game cards**:
-  - Entire card opens the game on the Nintendo Store in a new tab.
-  - Bold title, image, **Nintendo Switch 2** highlighted badge vs other systems, launch date, and categories.
+  - Entire card opens the game on the configured store in a new tab.
+  - Bold title, image, highlighted badges for supported systems, launch date, and categories.
   - Large bold price display — strikethrough regular price + discounted price + discount % + expiry date when discounted.
   - Catalog description (`product_catalog_description_s`), publisher, `PEGI <value>`, `Co-op`, `Single System (X-Y)`, `Local Wireless (X-Y)`, `Online (X-Y)`, and `Demo available`.
   - Reaction emoticon pill and clickable **Like**, **Dislike**, **Neutral**, and **Bought** buttons that persist immediately (click an active button again to clear it).
 - **Sorting**: Discount %, Price (lowest), Price (highest), Date (newest), Date (oldest).
 - **Filtering** (sidebar on desktop, slide-over drawer on mobile, synced to URL):
-  - Playable on (default: `Nintendo Switch 2` and `Nintendo Switch` checked)
+  - Playable on (defaults to the most common supported systems)
   - Discounted only
   - Genre (`game_category`)
   - Multiplayer (`Co-op play`, `Local multiplayer`)
@@ -57,7 +59,7 @@ python3 main.py daemon
 
 For full **Oracle Cloud Linux** deployment instructions (including creating the Vault secret, configuring instance-principal access, VCN ingress rules, firewall, `systemd` services, and HTTPS with Caddy), see [docs/ORACLE_CLOUD_SETUP.md](docs/ORACLE_CLOUD_SETUP.md).
 
-The web server requires `NINTENDO_WEB_USERS_SECRET_OCID` and an OCI compute instance principal that can read that Vault secret; it intentionally does not fall back to credentials in the config file or environment variables.
+The web server requires `LIBRARY_TRACKER_WEB_USERS_SECRET_OCID` and an OCI compute instance principal that can read that Vault secret; it intentionally does not fall back to credentials in the config file or environment variables.
 
 ## CLI Commands
 

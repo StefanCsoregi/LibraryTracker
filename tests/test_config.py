@@ -8,14 +8,14 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from nintendo_tracker.config import load_config, parse_refresh_time
+from library_tracker.config import load_config, parse_refresh_time
 
 REPO_CONFIG = Path(__file__).resolve().parent.parent / "config.yaml"
 
 
 class TestConfig(unittest.TestCase):
     def test_repo_default_config(self) -> None:
-        with patch.dict(os.environ, {"NINTENDO_WEB_USERS_SECRET_OCID": ""}):
+        with patch.dict(os.environ, {"LIBRARY_TRACKER_WEB_USERS_SECRET_OCID": ""}):
             cfg = load_config(REPO_CONFIG)
         self.assertEqual(cfg.schedule.timezone, "UTC")
         self.assertEqual(
@@ -30,7 +30,7 @@ class TestConfig(unittest.TestCase):
 
     def test_vault_secret_ocid_can_be_set_by_environment(self) -> None:
         with patch.dict(
-            os.environ, {"NINTENDO_WEB_USERS_SECRET_OCID": "ocid1.vaultsecret.example"}
+            os.environ, {"LIBRARY_TRACKER_WEB_USERS_SECRET_OCID": "ocid1.vaultsecret.example"}
         ):
             cfg = load_config(REPO_CONFIG)
         self.assertEqual(

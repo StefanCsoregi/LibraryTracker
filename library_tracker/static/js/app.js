@@ -445,7 +445,7 @@
     });
 
     bottom.appendChild(actionBar);
-    bottom.appendChild(el('span', 'store-hint', 'Open in Nintendo Store ↗'));
+    bottom.appendChild(el('span', 'store-hint', 'Open in Store ↗'));
     content.appendChild(bottom);
 
     card.appendChild(content);

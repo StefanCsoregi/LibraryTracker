@@ -7,11 +7,11 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from nintendo_tracker.client import NintendoApiError
-from nintendo_tracker.config import AppConfig, DatabaseConfig, NintendoApiConfig
-from nintendo_tracker.database import GameDatabase
-from nintendo_tracker.models import GameRecord, PriceInfo, UserAction
-from nintendo_tracker.service import run_refresh
+from library_tracker.client import StoreApiError
+from library_tracker.config import AppConfig, DatabaseConfig, StoreApiConfig
+from library_tracker.database import GameDatabase
+from library_tracker.models import GameRecord, PriceInfo, UserAction
+from library_tracker.service import run_refresh
 
 
 class _FakeClient:
@@ -37,7 +37,7 @@ class TestRefreshService(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             db_path = Path(tmp) / "games.db"
             cfg = AppConfig(
-                api=NintendoApiConfig(price_batch_size=50, request_delay_seconds=0),
+                api=StoreApiConfig(price_batch_size=50, request_delay_seconds=0),
                 database=DatabaseConfig(path=db_path),
             )
 
@@ -129,13 +129,13 @@ class TestRefreshService(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             db_path = Path(tmp) / "games.db"
             cfg = AppConfig(
-                api=NintendoApiConfig(price_batch_size=1, request_delay_seconds=0),
+                api=StoreApiConfig(price_batch_size=1, request_delay_seconds=0),
                 database=DatabaseConfig(path=db_path),
             )
 
             def flaky_prices(ids):
                 if ids == ["70010000000001"]:
-                    return NintendoApiError("Timeout")
+                    return StoreApiError("Timeout")
                 return [
                     PriceInfo(
                         nsuid="70010000000002",

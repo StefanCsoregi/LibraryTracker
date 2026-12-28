@@ -9,7 +9,7 @@ from pathlib import Path
 import time
 from typing import Iterator
 
-from .client import NintendoApiError, NintendoStoreClient
+from .client import StoreApiError, StoreClient
 from .config import AppConfig
 from .database import GameDatabase
 from .models import RefreshStats, utc_now
@@ -43,7 +43,7 @@ def run_refresh(
     trigger_type: str = "manual",
     max_games: int | None = None,
     skip_prices: bool = False,
-    client: NintendoStoreClient | None = None,
+    client: StoreClient | None = None,
     db: GameDatabase | None = None,
 ) -> RefreshStats:
     """Execute one full refresh: fetch games, upsert into DB, fetch EUR prices, record run."""
@@ -53,12 +53,12 @@ def run_refresh(
         owns_db = db is None
         owns_client = client is None
         database = db or GameDatabase(config.database.path)
-        api_client = client or NintendoStoreClient(config.api)
+        api_client = client or StoreClient(config.api)
 
         start_monotonic = time.monotonic()
         stats = database.start_refresh_run(trigger_type=trigger_type, started_at=utc_now())
         logger.info(
-            "Starting Nintendo store refresh (run_id=%s, trigger=%s, country=%s, max_games=%s, skip_prices=%s)",
+            "Starting store refresh (run_id=%s, trigger=%s, country=%s, max_games=%s, skip_prices=%s)",
             stats.run_id,
             trigger_type,
             config.api.price_country,
@@ -119,7 +119,7 @@ def run_refresh(
                         )
                         stats.prices_updated += updated_rows
                         stats.prices_not_found += not_found
-                    except NintendoApiError as exc:
+                    except StoreApiError as exc:
                         stats.prices_errors += 1
                         msg = f"Price batch {batch_num}/{total_batches} failed: {exc}"
                         errors.append(msg)

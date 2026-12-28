@@ -6,8 +6,8 @@ from datetime import datetime, timezone
 import unittest
 from zoneinfo import ZoneInfo
 
-from nintendo_tracker.config import RefreshTimeEntry, ScheduleConfig
-from nintendo_tracker.scheduler import compute_next_run, list_upcoming_runs
+from library_tracker.config import RefreshTimeEntry, ScheduleConfig
+from library_tracker.scheduler import compute_next_run, list_upcoming_runs
 
 
 class TestScheduler(unittest.TestCase):

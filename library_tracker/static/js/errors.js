@@ -186,7 +186,7 @@
             null,
             unreadOnly
               ? 'All refresh errors have been acknowledged.'
-              : 'Errors encountered during scheduled or manual Nintendo Store refreshes will appear here.'
+              : 'Errors encountered during scheduled or manual store refreshes will appear here.'
           )
         );
         els.list.appendChild(empty);

@@ -1,6 +1,6 @@
 # Oracle Cloud Linux Setup Guide
 
-This guide walks you through running both the **Nintendo Store Tracker background refresh daemon** and the **LibraryTracker dark-theme web app** 24/7 on an **Oracle Cloud Infrastructure (OCI)** Always Free Linux VM. Everything uses pure Python + SQLite (no Node.js build step, no external database), so it works identically on **Ubuntu (22.04 / 24.04)** and **Oracle Linux (8 / 9)**, on **ARM64 (Ampere A1)** and **x86_64 (E2.1.Micro)**.
+This guide walks you through running the **LibraryTracker refresh daemon** and web app 24/7 on an **Oracle Cloud Infrastructure (OCI)** Always Free Linux VM. Everything uses pure Python + SQLite (no Node.js build step, no external database), so it works identically on **Ubuntu (22.04 / 24.04)** and **Oracle Linux (8 / 9)**, on **ARM64 (Ampere A1)** and **x86_64 (E2.1.Micro)**.
 
 ---
 
@@ -52,20 +52,39 @@ python3 --version
 ## 3. Clone the Repository
 
 ```bash
-sudo mkdir -p /opt/nintendo_store_tracker
-sudo chown "$USER:$USER" /opt/nintendo_store_tracker
-git clone https://github.com/StefanCsoregi/LibraryTracker.git /opt/nintendo_store_tracker
-cd /opt/nintendo_store_tracker
+sudo mkdir -p /opt/library_tracker
+sudo chown "$USER:$USER" /opt/library_tracker
+git clone https://github.com/StefanCsoregi/LibraryTracker.git /opt/library_tracker
+cd /opt/library_tracker
 ```
 
-*(To pull future updates later: `cd /opt/nintendo_store_tracker && git pull`, reinstall requirements if needed, and restart the services.)*
+*(To pull future updates later: `cd /opt/library_tracker && git pull`, reinstall requirements if needed, and restart the services.)*
+
+### Upgrading an existing `/opt/nintendo_store_tracker` installation
+
+The package and service names are now generic. Stop the old services, update the checkout, and move it to the new path before installing the renamed units:
+
+```bash
+sudo systemctl disable --now nintendo-tracker nintendo-tracker-web
+cd /opt/nintendo_store_tracker
+git pull
+cd /opt
+sudo mv nintendo_store_tracker library_tracker
+# Before copying the web unit, restore its secret OCID using the new LIBRARY_TRACKER_ variable name.
+sudo cp /opt/library_tracker/deploy/library-tracker.service /etc/systemd/system/library-tracker.service
+sudo cp /opt/library_tracker/deploy/library-tracker-web.service /etc/systemd/system/library-tracker-web.service
+sudo systemctl daemon-reload
+sudo systemctl enable --now library-tracker library-tracker-web
+```
+
+The database filename remains `data/nintendo_games.db` to preserve existing catalog data. If using cron, replace the old paths in your crontab with those in `deploy/crontab.example`. Update custom service environment variables from the old `NINTENDO_*` names to their `LIBRARY_TRACKER_*` equivalents.
 
 ---
 
 ## 4. Create the Virtual Environment & Install Dependencies
 
 ```bash
-cd /opt/nintendo_store_tracker
+cd /opt/library_tracker
 python3 -m venv .venv
 source .venv/bin/activate
 pip install --upgrade pip
@@ -123,10 +142,10 @@ The web app reads its users from OCI Vault at startup using the VM's instance-pr
 
    If the VM and secret are in different compartments, create the policy in the secret's compartment and keep the dynamic group name exact.
 
-6. Configure the web service to use the secret OCID. Edit `/etc/systemd/system/nintendo-tracker-web.service` and add this line in its `[Service]` section (do not put the secret JSON or password in this environment variable):
+6. Configure the web service to use the secret OCID. Before copying the service unit in step 8, add this line to `/opt/library_tracker/deploy/library-tracker-web.service` in its `[Service]` section (do not put the secret JSON or password in this environment variable):
 
    ```ini
-   Environment=NINTENDO_WEB_USERS_SECRET_OCID=<YOUR_SECRET_OCID>
+   Environment=LIBRARY_TRACKER_WEB_USERS_SECRET_OCID=<YOUR_SECRET_OCID>
    ```
 
    The same OCID can instead be set as `web.auth.users_secret_ocid` in `config.yaml`. Protect the config file and service file from untrusted local users.
@@ -155,8 +174,8 @@ When adding, removing, or changing users, create a new secret version in the OCI
 
 ```bash
 sudo systemctl daemon-reload
-sudo systemctl restart nintendo-tracker-web
-sudo journalctl -u nintendo-tracker-web -n 50 --no-pager
+sudo systemctl restart library-tracker-web
+sudo journalctl -u library-tracker-web -n 50 --no-pager
 ```
 
 The `oci` Python SDK is installed from `requirements.txt`; the SDK uses instance principals, so do not configure OCI API keys on the VM.
@@ -166,13 +185,13 @@ The `oci` Python SDK is installed from `requirements.txt`; the SDK uses instance
 ## 6. Run a Smoke Test & Initial Sync
 
 ```bash
-cd /opt/nintendo_store_tracker
+cd /opt/library_tracker
 source .venv/bin/activate
 python3 main.py run-once --max-games 50
 python3 main.py status
 ```
 
-A full refresh fetches ~24,000+ games (including Nintendo Switch 2, Nintendo Switch, categories, PEGI rating, co-op, player counts, demos) and queries EUR prices in batches of 50 (roughly 2–5 minutes). Running it manually once or letting the daemon start it on an empty DB populates your library right away.
+A full refresh fetches the configured store catalog (currently including Nintendo Switch 2 and Nintendo Switch products, categories, PEGI ratings, co-op, player counts, and demos) and queries EUR prices in batches of 50 (roughly 2–5 minutes). Running it manually once or letting the daemon start it on an empty DB populates your library right away.
 
 > **Upgrading from an older DB:** If you already ran an earlier version of the tracker, the database schema automatically migrates new columns (`game_categories_json`, `product_catalog_description`, `age_rating_value`, `coop_play`, `players_from_*`/`players_to_*`) and creates the `refresh_errors` and `captchas` tables. Run `python3 main.py run-once` once to populate the new fields for existing games.
 
@@ -218,25 +237,25 @@ sudo firewall-cmd --reload
 ### A. Data Aggregation Daemon (refreshes at 4 AM and 4 PM)
 
 ```bash
-sudo cp /opt/nintendo_store_tracker/deploy/nintendo-tracker.service /etc/systemd/system/nintendo-tracker.service
+sudo cp /opt/library_tracker/deploy/library-tracker.service /etc/systemd/system/library-tracker.service
 # On Oracle Linux, replace 'ubuntu' with 'opc':
-# sudo sed -i 's/ubuntu/opc/g' /etc/systemd/system/nintendo-tracker.service
+# sudo sed -i 's/ubuntu/opc/g' /etc/systemd/system/library-tracker.service
 
 sudo systemctl daemon-reload
-sudo systemctl enable --now nintendo-tracker
-sudo systemctl status nintendo-tracker
+sudo systemctl enable --now library-tracker
+sudo systemctl status library-tracker
 ```
 
 ### B. Web Application (Gunicorn WSGI server on port 8080)
 
 ```bash
-sudo cp /opt/nintendo_store_tracker/deploy/nintendo-tracker-web.service /etc/systemd/system/nintendo-tracker-web.service
+sudo cp /opt/library_tracker/deploy/library-tracker-web.service /etc/systemd/system/library-tracker-web.service
 # On Oracle Linux, replace 'ubuntu' with 'opc':
-# sudo sed -i 's/ubuntu/opc/g' /etc/systemd/system/nintendo-tracker-web.service
+# sudo sed -i 's/ubuntu/opc/g' /etc/systemd/system/library-tracker-web.service
 
 sudo systemctl daemon-reload
-sudo systemctl enable --now nintendo-tracker-web
-sudo systemctl status nintendo-tracker-web
+sudo systemctl enable --now library-tracker-web
+sudo systemctl status library-tracker-web
 ```
 
 Open `http://<YOUR_PUBLIC_IP>:8080` in your browser (desktop or mobile!) and sign in with one of the users stored in the Vault secret and the captcha code.
@@ -244,12 +263,12 @@ Open `http://<YOUR_PUBLIC_IP>:8080` in your browser (desktop or mobile!) and sig
 ### Quick Test Without `systemd`
 
 ```bash
-cd /opt/nintendo_store_tracker
+cd /opt/library_tracker
 source .venv/bin/activate
 python3 main.py web --host 0.0.0.0 --port 8080
 ```
 
-*(For 24/7 production use, prefer `nintendo-tracker-web.service` with `gunicorn` above.)*
+*(For 24/7 production use, prefer `library-tracker-web.service` with `gunicorn` above.)*
 
 ### Optional: HTTPS with a Custom Domain (Caddy)
 
@@ -271,7 +290,7 @@ Then set `web.secure_cookie: true` in `config.yaml`, bind gunicorn to `127.0.0.1
 
 ```bash
 sudo systemctl reload caddy
-sudo systemctl restart nintendo-tracker-web
+sudo systemctl restart library-tracker-web
 ```
 
 ---
@@ -280,28 +299,28 @@ sudo systemctl restart nintendo-tracker-web
 
 ```bash
 # Live logs
-sudo journalctl -u nintendo-tracker -f
-sudo journalctl -u nintendo-tracker-web -f
+sudo journalctl -u library-tracker -f
+sudo journalctl -u library-tracker-web -f
 
 # Apply config.yaml changes
-sudo systemctl restart nintendo-tracker nintendo-tracker-web
+sudo systemctl restart library-tracker library-tracker-web
 
 # Safe live SQLite backup (works even while services run)
-sqlite3 /opt/nintendo_store_tracker/data/nintendo_games.db ".backup '/home/ubuntu/nintendo_games_backup.db'"
+sqlite3 /opt/library_tracker/data/nintendo_games.db ".backup '/home/ubuntu/library_backup.db'"
 
 # Update from GitHub
-cd /opt/nintendo_store_tracker
+cd /opt/library_tracker
 git pull
 .venv/bin/pip install -r requirements.txt
-sudo systemctl restart nintendo-tracker nintendo-tracker-web
+sudo systemctl restart library-tracker library-tracker-web
 ```
 
-### Alternative: Using `cron` instead of `nintendo-tracker.service`
+### Alternative: Using `cron` instead of `library-tracker.service`
 
 ```bash
-mkdir -p /opt/nintendo_store_tracker/logs
+mkdir -p /opt/library_tracker/logs
 crontab -e
-# Paste the lines from /opt/nintendo_store_tracker/deploy/crontab.example
+# Paste the lines from /opt/library_tracker/deploy/crontab.example
 ```
 
 ---
@@ -310,5 +329,5 @@ crontab -e
 
 - **Can't reach `http://<IP>:8080`**: Verify both the OCI VCN Ingress Rule *and* the VM firewall (`iptables`/`ufw`/`firewalld`), then confirm `curl http://127.0.0.1:8080/health` returns `{"status":"ok",...}` on the VM.
 - **Captcha keeps failing behind multiple workers**: Captchas are persisted in SQLite (`captchas` table), so multiple gunicorn workers share them cleanly; make sure the VM system clock is synced (`timedatectl status`).
-- **Config edits didn't take effect**: Restart the service(s) with `sudo systemctl restart nintendo-tracker nintendo-tracker-web`.
+- **Config edits didn't take effect**: Restart the service(s) with `sudo systemctl restart library-tracker library-tracker-web`.
 - **Missing new fields on old games**: Run `python3 main.py run-once` once after upgrading to backfill categories, descriptions, PEGI values, co-op, and per-mode player counts.

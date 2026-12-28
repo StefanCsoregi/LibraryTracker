@@ -1,4 +1,4 @@
-"""Command-line interface for Nintendo Store Tracker."""
+"""Command-line interface for LibraryTracker."""
 
 from __future__ import annotations
 
@@ -192,8 +192,8 @@ def _cmd_web(config: AppConfig, args: argparse.Namespace) -> int:
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        prog="nintendo-tracker",
-        description="Track Nintendo Europe Store games, EUR prices, discounts, and user actions.",
+        prog="library-tracker",
+        description="Track store catalog games, prices, discounts, and user actions.",
     )
     parser.add_argument(
         "-c",
@@ -223,7 +223,7 @@ def build_parser() -> argparse.ArgumentParser:
     run_once_parser.add_argument(
         "--skip-prices",
         action="store_true",
-        help="Skip fetching prices from api.ec.nintendo.com",
+        help="Skip fetching store prices",
     )
 
     subparsers.add_parser("status", help="Show library stats, last refresh time, and schedule")

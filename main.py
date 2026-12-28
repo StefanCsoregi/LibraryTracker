@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Entry point for Nintendo Store Tracker."""
+"""Entry point for LibraryTracker."""
 
 import sys
 
-from nintendo_tracker.cli import main
+from library_tracker.cli import main
 
 if __name__ == "__main__":
     raise SystemExit(main())
