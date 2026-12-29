@@ -554,7 +554,7 @@
       const btn = el('button', 'action-btn', `${meta.emoji} ${meta.label}`);
       btn.type = 'button';
       btn.dataset.action = actionKey;
-      const isActive = game.user_action === actionKey;
+      const isActive = actionKey === 'Bought' ? Boolean(game.bought) : game.user_action === actionKey;
       if (isActive) btn.classList.add('active');
       btn.setAttribute('aria-pressed', isActive ? 'true' : 'false');
       btn.addEventListener('click', (event) => {
@@ -632,7 +632,8 @@
       b.disabled = true;
     });
 
-    const nextAction = game.user_action === clickedAction ? null : clickedAction;
+    const isActive = clickedAction === 'Bought' ? Boolean(game.bought) : game.user_action === clickedAction;
+    const nextAction = isActive ? null : clickedAction;
 
     try {
       const resp = await fetch(`/api/games/${encodeURIComponent(game.fs_id)}/action`, {
@@ -641,7 +642,7 @@
           'Content-Type': 'application/json',
           'X-CSRF-Token': csrfToken,
         },
-        body: JSON.stringify({ action: nextAction }),
+        body: JSON.stringify({ action: nextAction, action_key: clickedAction }),
       });
 
       if (resp.status === 401) {
@@ -655,16 +656,22 @@
 
       const data = await resp.json();
       game.user_action = data.user_action;
+      game.bought = Boolean(data.bought);
 
       buttons.forEach((b) => {
-        const active = b.dataset.action === game.user_action;
+        const active = b.dataset.action === 'Bought'
+          ? game.bought
+          : b.dataset.action === game.user_action;
         b.classList.toggle('active', active);
         b.setAttribute('aria-pressed', active ? 'true' : 'false');
       });
 
+      const currentAction = clickedAction === 'Bought'
+        ? (game.bought ? 'Bought' : null)
+        : game.user_action;
       showToast(
-        game.user_action
-          ? `${game.title}: marked as ${game.user_action}`
+        currentAction
+          ? `${game.title}: marked as ${currentAction}`
           : `${game.title}: action cleared`
       );
     } catch (err) {
