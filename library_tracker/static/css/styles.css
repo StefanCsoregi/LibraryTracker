@@ -883,6 +883,12 @@ select {
 
 .sys-badge.switch {
   background: #222938;
+  color: #ffffff;
+  border-color: #364056;
+}
+
+.sys-badge.dlc {
+  background: #222938;
   color: #dbe3f2;
   border-color: #364056;
 }
