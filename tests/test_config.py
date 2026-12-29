@@ -8,12 +8,18 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from library_tracker.config import load_config, parse_refresh_time
+from library_tracker.config import StoreApiConfig, load_config, parse_refresh_time
 
 REPO_CONFIG = Path(__file__).resolve().parent.parent / "config.yaml"
 
 
 class TestConfig(unittest.TestCase):
+    def test_default_search_filter_includes_games_and_dlc(self) -> None:
+        self.assertEqual(
+            StoreApiConfig().search_filter_query,
+            "type:GAME OR type:DLC",
+        )
+        
     def test_repo_default_config(self) -> None:
         with patch.dict(os.environ, {"LIBRARY_TRACKER_WEB_USERS_SECRET_OCID": ""}):
             cfg = load_config(REPO_CONFIG)
@@ -88,6 +94,7 @@ api:
             )
             self.assertEqual(cfg.api.page_size, 25)
             self.assertEqual(cfg.api.price_country, "DE")
+            self.assertEqual(cfg.api.search_filter_query, "type:GAME OR type:DLC")
 
     def test_invalid_timezone_raises(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
