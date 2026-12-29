@@ -342,14 +342,14 @@ def create_app(
     @app.route("/login", methods=["GET", "POST"])
     def login() -> Any:
         if session.get("authenticated"):
-            return redirect(url_for("library"))
+            return redirect(url_for("movies"))
 
         error: str | None = None
         username_value = ""
         csrf_token = _ensure_csrf_token()
         next_url = request.args.get("next") or request.form.get("next") or ""
         if not next_url.startswith("/") or next_url.startswith("//"):
-            next_url = url_for("library")
+            next_url = url_for("movies")
 
         if request.method == "POST":
             db = get_db()
@@ -469,7 +469,7 @@ def create_app(
             }
         ), 202
 
-    @app.get("/")
+    @app.get("/library")
     @login_required("library")
     def library() -> str:
         db = get_db()
@@ -498,6 +498,22 @@ def create_app(
             active_nav="library",
         )
 
+    @app.get("/")
+    @login_required(None)
+    def movies_page() -> str:
+        db = get_db()
+        stats = db.get_stats()
+        return render_template(
+            "movies.html",
+            username=session.get("username", ""),
+            is_admin=session.get("is_admin", False),
+            user_areas=session.get("areas", []),
+            csrf_token=_ensure_csrf_token(),
+            last_refresh_at=stats["last_refresh_at"],
+            last_refresh_status=stats["last_refresh_status"],
+            active_nav="movies",
+        )
+    
     @app.get("/errors")
     @login_required("errors")
     def errors_page() -> str:
