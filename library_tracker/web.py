@@ -469,7 +469,7 @@ def create_app(
             }
         ), 202
 
-    @app.get("/")
+    @app.get("/library")
     @login_required("library")
     def library() -> str:
         db = get_db()
@@ -498,9 +498,9 @@ def create_app(
             active_nav="library",
         )
 
-    @app.get("/movies")
+    @app.get("/")
     @login_required(None)
-    def errors_page() -> str:
+    def movies_page() -> str:
         db = get_db()
         stats = db.get_stats()
         return render_template(
@@ -511,6 +511,7 @@ def create_app(
             csrf_token=_ensure_csrf_token(),
             last_refresh_at=stats["last_refresh_at"],
             last_refresh_status=stats["last_refresh_status"],
+            active_nav="movies",
         )
     
     @app.get("/errors")
