@@ -889,7 +889,7 @@ select {
 
 .sys-badge.dlc {
   background: #222938;
-  color: #dbe3f2;
+  color: var(--accent);
   border-color: #364056;
 }
 
