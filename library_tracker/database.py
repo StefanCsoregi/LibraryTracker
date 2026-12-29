@@ -1134,7 +1134,7 @@ class GameDatabase:
                 action_parts.append(f"uga.action IN ({placeholders})")
                 params.extend(personal_actions)
             if include_none:
-                action_parts.append("uga.action IS NULL")
+                action_parts.append("(uga.action IS NULL AND games.bought = 0)")
             if include_bought:
                 action_parts.append("games.bought = 1")
             if not action_parts:
@@ -1220,13 +1220,18 @@ class GameDatabase:
         params = ["default", *params, max(1, limit)]
 
         rows = self._conn.execute(
-            f"SELECT games.*, uga.action AS user_action, games.bought AS bought "
+            f"SELECT games.*, uga.action AS personal_user_action, games.bought AS bought "
             f"FROM games LEFT JOIN user_game_actions AS uga "
             f"ON uga.fs_id = games.fs_id AND uga.user_id = ? "
             f"{where_sql} ORDER BY {order_sql} LIMIT ?",
             params,
         ).fetchall()
-        return [dict(row) for row in rows]
+        results = []
+        for row in rows:
+            item = dict(row)
+            item["user_action"] = item.pop("personal_user_action")
+            results.append(item)
+        return results
 
     def get_stats(self) -> dict[str, Any]:
         """Return aggregate statistics about the stored game library."""
