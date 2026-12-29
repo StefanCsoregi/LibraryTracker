@@ -139,7 +139,7 @@ def _cmd_list(config: AppConfig, args: argparse.Namespace) -> int:
         return 0
 
     for game in games:
-        action_label = game.get("user_action") or "-"
+        action_label = "Bought" if game.get("bought") else (game.get("user_action") or "-")
         nsuid = game.get("nsuid") or "-"
         print(
             f"{game['fs_id']:<10} | {nsuid:<14} | {action_label:<8} | "
@@ -173,9 +173,10 @@ def _cmd_set_action(config: AppConfig, args: argparse.Namespace) -> int:
         print(f"Game not found for identifier: {args.identifier}", file=sys.stderr)
         return 1
 
+    action_label = "Bought" if parsed_action == UserAction.BOUGHT and updated.get("bought") else (updated.get("user_action") or "Unset")
     print(
         f"Updated action for '{updated['title']}' (fs_id={updated['fs_id']}) "
-        f"-> {updated['user_action'] or 'Unset'}"
+        f"-> {action_label}"
     )
     return 0
 
