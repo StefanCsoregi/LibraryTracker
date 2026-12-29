@@ -138,8 +138,8 @@ class TestDatabase(unittest.TestCase):
         conn.execute(
             """
             INSERT INTO games (
-                fs_id, title, current_price, added_at, updated_at
-            ) VALUES (?, ?, ?, ?, ?)
+                fs_id, title, current_price, added_at, updated_at, user_action
+            ) VALUES (?, ?, ?, ?, ?, ?)
             """,
             (
                 "legacy",
@@ -147,6 +147,7 @@ class TestDatabase(unittest.TestCase):
                 24.99,
                 "2026-01-01T00:00:00Z",
                 "2026-01-01T00:00:00Z",
+                "Bought",
             ),
         )
         conn.commit()
@@ -157,6 +158,7 @@ class TestDatabase(unittest.TestCase):
             assert game is not None
             self.assertEqual(game["is_available"], 1)
             self.assertEqual(game["lowest_price"], 24.99)
+            self.assertEqual(game["bought"], 1)
 
     def test_backup_copies_database_and_retains_twenty(self) -> None:
         self.db.upsert_games([GameRecord(fs_id="1", title="Backup fixture")])
