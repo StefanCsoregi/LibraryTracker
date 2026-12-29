@@ -87,7 +87,7 @@ def _cmd_status(config: AppConfig, _args: argparse.Namespace) -> int:
     print(f"Games with price:    {stats['games_with_price']}")
     print(f"Active discounts:    {stats['games_on_sale']}")
     print("User actions:")
-    for label in ("Liked", "Disliked", "Neutral", "Bought", "Unset"):
+    for label in ("Bought", "Not bought"):
         print(f"  {label:<10} {stats['actions'].get(label, 0)}")
 
     print(f"\nSchedule timezone:   {config.schedule.timezone}")
