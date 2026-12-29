@@ -1199,8 +1199,10 @@ class GameDatabase:
         if search:
             clauses.append("title LIKE ?")
             params.append(f"%{search}%")
-        if action is not None:
-            clauses.append("user_action = ?")
+        if action == UserAction.BOUGHT:
+            clauses.append("games.bought = 1")
+        elif action is not None:
+            clauses.append("uga.action = ?")
             params.append(action.value)
         if on_sale_only:
             clauses.append("has_active_discount = 1")
@@ -1215,10 +1217,13 @@ class GameDatabase:
             "discount": "discount_percent DESC, title COLLATE NOCASE ASC",
         }
         order_sql = order_map.get(order_by, order_map["title"])
-        params.append(max(1, limit))
+        params = ["default", *params, max(1, limit)]
 
         rows = self._conn.execute(
-            f"SELECT * FROM games {where_sql} ORDER BY {order_sql} LIMIT ?",
+            f"SELECT games.*, uga.action AS user_action, games.bought AS bought "
+            f"FROM games LEFT JOIN user_game_actions AS uga "
+            f"ON uga.fs_id = games.fs_id AND uga.user_id = ? "
+            f"{where_sql} ORDER BY {order_sql} LIMIT ?",
             params,
         ).fetchall()
         return [dict(row) for row in rows]
