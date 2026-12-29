@@ -422,7 +422,7 @@
     const content = el('div', 'game-content');
 
     // Top: title (the card link opens the game in the store)
-    const top = el('div', 'game-to');
+    const top = el('div', 'game-top');
     const titleGroup = el('div', 'game-title-group');
     const titleHeading = el('h2', 'game-title');
     const cardLink = el('a', 'game-card-link', game.title);
