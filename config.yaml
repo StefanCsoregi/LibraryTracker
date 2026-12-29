@@ -21,7 +21,7 @@ api:
   # Nintendo Europe search endpoint (paginated using start and rows)
   search_url: "https://searching.nintendo-europe.com/en/select"
   search_query: "*"
-  # Matches https://searching.nintendo-europe.com/en/select?q=*&fq=type:GAME (~24k entries).
+  # Include both standalone games and DLC catalog entries.
   # Tip: set to "type:GAME AND nsuid_txt:*" to include only games with eShop NSUIDs (~20.7k).
   search_filter_query: "type:GAME OR type:DLC"
   # Number of games requested per page (1-1000). Use 25 if you want smaller pages.
