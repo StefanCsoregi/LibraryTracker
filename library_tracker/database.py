@@ -78,7 +78,10 @@ CREATE TABLE IF NOT EXISTS games (
     added_at TEXT NOT NULL,
     updated_at TEXT NOT NULL,
 
-    -- User action (preserved across all store refreshes)
+    -- Globally shared ownership state
+    bought INTEGER NOT NULL DEFAULT 0,
+    bought_updated_at TEXT,
+    -- Legacy fields retained only for migration compatibility
     user_action TEXT CHECK (user_action IN ('Liked', 'Disliked', 'Neutral', 'Bought')),
     user_action_updated_at TEXT
 );
@@ -87,7 +90,17 @@ CREATE INDEX IF NOT EXISTS idx_games_nsuid ON games(nsuid);
 CREATE INDEX IF NOT EXISTS idx_games_title ON games(title);
 CREATE INDEX IF NOT EXISTS idx_games_publisher ON games(publisher);
 CREATE INDEX IF NOT EXISTS idx_games_release_date ON games(release_date);
-CREATE INDEX IF NOT EXISTS idx_games_user_action ON games(user_action);
+CREATE INDEX IF NOT EXISTS idx_games_bought ON games(bought);
+CREATE TABLE IF NOT EXISTS user_game_actions (
+    user_id TEXT NOT NULL,
+    fs_id TEXT NOT NULL,
+    action TEXT NOT NULL CHECK (action IN ('Liked', 'Disliked', 'Neutral')),
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (user_id, fs_id),
+    FOREIGN KEY (fs_id) REFERENCES games(fs_id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_user_game_actions_fs_id ON user_game_actions(fs_id);
+CREATE INDEX IF NOT EXISTS idx_user_game_actions_user_action ON user_game_actions(user_id, action);
 CREATE INDEX IF NOT EXISTS idx_games_active_discount ON games(has_active_discount);
 CREATE INDEX IF NOT EXISTS idx_games_current_price ON games(current_price);
 CREATE INDEX IF NOT EXISTS idx_games_discount_percent ON games(discount_percent);
@@ -156,6 +169,8 @@ _MIGRATION_COLUMNS: dict[str, str] = {
     "players_to_online": "INTEGER",
     "is_available": "INTEGER NOT NULL DEFAULT 1",
     "lowest_price": "REAL",
+    "bought": "INTEGER NOT NULL DEFAULT 0",
+    "bought_updated_at": "TEXT",
 }
 _BACKUP_RETENTION_COUNT = 20
 
@@ -226,6 +241,12 @@ class GameDatabase:
                     WHERE lowest_price IS NULL AND current_price IS NOT NULL
                     """
                 )
+            # Bought is the only legacy action whose ownership is global.
+            self._conn.execute(
+                """UPDATE games SET bought = 1,
+                       bought_updated_at = COALESCE(bought_updated_at, user_action_updated_at)
+                   WHERE user_action = 'Bought' AND bought = 0"""
+            )
 
     def create_backup(self) -> Path:
         """Create a consistent SQLite backup and retain the newest twenty copies."""
@@ -858,38 +879,73 @@ class GameDatabase:
         ).fetchone()
         return row is not None
 
-    def get_game(self, identifier: str) -> dict[str, Any] | None:
-        """Look up a game by fs_id or nsuid."""
+    def get_game(
+        self, identifier: str, user_id: str | None = None
+    ) -> dict[str, Any] | None:
+        """Look up a game, optionally including one user's personal action."""
         row = self._conn.execute(
-            "SELECT * FROM games WHERE fs_id = ? OR nsuid = ? LIMIT 1",
-            (identifier, identifier),
+            """
+            SELECT games.*,
+                   uga.action AS personal_user_action,
+                   uga.updated_at AS personal_user_action_updated_at
+            FROM games
+            LEFT JOIN user_game_actions AS uga
+              ON uga.fs_id = games.fs_id AND uga.user_id = ?
+            WHERE games.fs_id = ? OR games.nsuid = ?
+            LIMIT 1
+            """,
+            (user_id or "", identifier, identifier),
         ).fetchone()
-        return dict(row) if row else None
+        if row is None:
+            return None
+        result = dict(row)
+        result["user_action"] = result.pop("personal_user_action")
+        result["user_action_updated_at"] = result.pop("personal_user_action_updated_at")
+        return result
 
     def set_user_action(
-        self, identifier: str, action: UserAction | None, now: datetime | None = None
+        self,
+        identifier: str,
+        action: UserAction | None,
+        user_id: str = "default",
+        clear_action: str | None = None,
+        now: datetime | None = None,
     ) -> dict[str, Any] | None:
-        """Set or clear user_action for a game identified by fs_id or nsuid."""
+        """Set a personal Like/Dislike/Neutral or the globally shared Bought state."""
         game = self.get_game(identifier)
         if game is None:
             return None
-
         now_iso = format_utc_iso(now or utc_now())
         assert now_iso is not None
-        action_value = action.value if action is not None else None
-        action_updated_at = now_iso if action is not None else None
 
         with self._conn:
-            self._conn.execute(
-                """
-                UPDATE games SET
-                    user_action = ?,
-                    user_action_updated_at = ?
-                WHERE fs_id = ?
-                """,
-                (action_value, action_updated_at, game["fs_id"]),
-            )
-        return self.get_game(game["fs_id"])
+            if action == UserAction.BOUGHT:
+                self._conn.execute(
+                    "UPDATE games SET bought = 1, bought_updated_at = ? WHERE fs_id = ?",
+                    (now_iso, game["fs_id"]),
+                )
+            elif action is None and clear_action == UserAction.BOUGHT.value:
+                self._conn.execute(
+                    "UPDATE games SET bought = 0, bought_updated_at = ? WHERE fs_id = ?",
+                    (now_iso, game["fs_id"]),
+                )
+            elif action is None:
+                self._conn.execute(
+                    "DELETE FROM user_game_actions WHERE user_id = ? AND fs_id = ?",
+                    (user_id, game["fs_id"]),
+                )
+            else:
+                self._conn.execute(
+                    """
+                    INSERT INTO user_game_actions (user_id, fs_id, action, updated_at)
+                    VALUES (?, ?, ?, ?)
+                    ON CONFLICT(user_id, fs_id) DO UPDATE SET
+                        action = excluded.action,
+                        updated_at = excluded.updated_at
+                    """,
+                    (user_id, game["fs_id"], action.value, now_iso),
+                )
+        return self.get_game(game["fs_id"], user_id=user_id)
 
     def get_filter_options(self) -> dict[str, list[str]]:
         """Return distinct sorted values for systems, genres, and game types."""
@@ -959,6 +1015,7 @@ class GameDatabase:
         local_multiplayer_only: bool = False,
         demo_only: bool = False,
         actions: list[str] | None = None,
+        user_id: str | None = None,
         sort: str = "discount_desc",
         page: int = 1,
         page_size: int = 25,
@@ -1056,25 +1113,35 @@ class GameDatabase:
 
         if actions is not None:
             include_none = False
-            concrete_actions: list[str] = []
+            include_bought = False
+            personal_actions: list[str] = []
             for raw_action in actions:
                 token = raw_action.strip().lower()
                 if token in {"none", "unset", "no_action", "no action", ""}:
                     include_none = True
+                elif token == "bought":
+                    include_bought = True
                 else:
                     parsed = UserAction.parse(raw_action)
-                    concrete_actions.append(parsed.value)
+                    if parsed == UserAction.BOUGHT:
+                        include_bought = True
+                    else:
+                        personal_actions.append(parsed.value)
 
             action_parts: list[str] = []
-            if concrete_actions:
-                placeholders = ",".join("?" for _ in concrete_actions)
-                action_parts.append(f"games.user_action IN ({placeholders})")
-                params.extend(concrete_actions)
+            if personal_actions:
+                placeholders = ",".join("?" for _ in personal_actions)
+                action_parts.append(f"uga.action IN ({placeholders})")
+                params.extend(personal_actions)
             if include_none:
-                action_parts.append("games.user_action IS NULL")
+                action_parts.append("uga.action IS NULL")
+            if include_bought:
+                action_parts.append("games.bought = 1")
             if not action_parts:
                 return [], 0
             clauses.append(f"({' OR '.join(action_parts)})")
+
+        join_sql = "LEFT JOIN user_game_actions AS uga ON uga.fs_id = games.fs_id AND uga.user_id = ?"
 
         where_sql = f"WHERE {' AND '.join(clauses)}" if clauses else ""
 
@@ -1093,17 +1160,27 @@ class GameDatabase:
         safe_page = max(1, int(page))
         offset = (safe_page - 1) * safe_page_size
 
+        query_params = [user_id or "", *params]
         total = int(
             self._conn.execute(
-                f"SELECT COUNT(*) FROM games {where_sql}", params
+                f"SELECT COUNT(*) FROM games {join_sql} {where_sql}", query_params
             ).fetchone()[0]
         )
 
         rows = self._conn.execute(
-            f"SELECT games.* FROM games {where_sql} ORDER BY {order_sql} LIMIT ? OFFSET ?",
-            [*params, safe_page_size, offset],
+            f"""SELECT games.*, uga.action AS personal_user_action,
+                       uga.updated_at AS personal_user_action_updated_at
+                FROM games {join_sql} {where_sql}
+                ORDER BY {order_sql} LIMIT ? OFFSET ?""",
+            [*query_params, safe_page_size, offset],
         ).fetchall()
-        return [dict(row) for row in rows], total
+        results = []
+        for row in rows:
+            item = dict(row)
+            item["user_action"] = item.pop("personal_user_action")
+            item["user_action_updated_at"] = item.pop("personal_user_action_updated_at")
+            results.append(item)
+        return results, total
 
     def query_games(
         self,
@@ -1158,14 +1235,10 @@ class GameDatabase:
         on_sale = self._conn.execute(
             "SELECT COUNT(*) FROM games WHERE has_active_discount = 1"
         ).fetchone()[0]
-        action_rows = self._conn.execute(
-            """
-            SELECT COALESCE(user_action, 'Unset') AS action, COUNT(*) AS cnt
-            FROM games
-            GROUP BY COALESCE(user_action, 'Unset')
-            """
-        ).fetchall()
-        actions = {row["action"]: row["cnt"] for row in action_rows}
+        bought_count = self._conn.execute(
+            "SELECT COUNT(*) FROM games WHERE bought = 1"
+        ).fetchone()[0]
+        actions = {"Bought": int(bought_count), "Not bought": int(total - bought_count)}
 
         return {
             "total_games": total,
