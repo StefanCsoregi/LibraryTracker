@@ -500,7 +500,7 @@ def create_app(
 
     @app.get("/")
     @login_required(None)
-    def movies_page() -> str:
+    def movies() -> str:
         db = get_db()
         stats = db.get_stats()
         return render_template(
