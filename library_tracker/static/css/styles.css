@@ -1319,16 +1319,23 @@ select {
   }
 
   .platform-date-group {
-    display: flex;
-    grid-column: 2;
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 0.45rem;
-  }
+  display: flex;
+  grid-column: 2;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem 0.65rem;
+  min-width: 0;
+}
 
-  .categories-item {
-    grid-column: 1 / -1;
-  }
+.platform-date-group .meta-item {
+  min-width: 0;
+}
+
+.categories-item {
+  grid-column: 2;
+  min-width: 0;
+}
 
   .game-bottom {
     margin-top: 0;
