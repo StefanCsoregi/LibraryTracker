@@ -1297,38 +1297,33 @@ select {
     align-items: start;
   }
 
+  /* Image occupies the first three rows */
   .game-media {
     width: 120px;
     grid-column: 1;
-    grid-row: 1;
+    grid-row: 1 / span 3;
   }
 
+  /* Allow content children to participate in the card grid */
   .game-content {
-    display: flex;
-    flex-direction: column;
+    display: contents;
+  }
+
+  /* Title */
+  .game-content > .game-top {
     grid-column: 2;
     grid-row: 1;
-    min-width: 0;
-    gap: 0.55rem;
   }
 
-  .game-content > * {
-    grid-column: auto;
-  }
-
-  .game-top {
-    grid-column: auto;
-  }
-
-  .platform-date-row {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 0.45rem 0.65rem;
+  /* Platform and date */
+  .game-content > .platform-date-row {
+    display: contents;
   }
 
   .platform-date-group {
     display: flex;
+    grid-column: 2;
+    grid-row: 2;
     flex-direction: row;
     flex-wrap: wrap;
     align-items: center;
@@ -1340,13 +1335,36 @@ select {
     min-width: 0;
   }
 
+  /* Categories */
   .categories-item {
+    grid-column: 2;
+    grid-row: 3;
     min-width: 0;
   }
 
-  .game-bottom {
+  /* Everything below the image uses full card width */
+  .game-content > .price-row {
+    grid-column: 1 / -1;
+    grid-row: 4;
+  }
+
+  .game-content > .game-description {
+    grid-column: 1 / -1;
+    grid-row: 5;
+  }
+
+  .game-content > .meta-row {
+    grid-column: 1 / -1;
+  }
+
+  .game-content > .game-bottom {
+    grid-column: 1 / -1;
     margin-top: 0;
     gap: 0.5rem;
+  }
+
+  .game-content > .game-info-panel {
+    grid-column: 1 / -1;
   }
 
   .game-title {
@@ -1358,12 +1376,7 @@ select {
   }
 
   .game-description {
-    grid-column: 1 / -1;
     -webkit-line-clamp: 4;
-  }
-
-  .game-bottom {
-    gap: 0.5rem;
   }
 
   .action-bar {
@@ -1379,7 +1392,6 @@ select {
   .store-hint {
     display: none;
   }
-
   .error-card {
     flex-direction: column;
     align-items: stretch;
