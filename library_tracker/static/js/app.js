@@ -422,7 +422,7 @@
     const content = el('div', 'game-content');
 
     // Top: title (the card link opens the game in the store)
-    const top = el('div', 'game-top');
+    const top = el('div', '');
     const titleGroup = el('div', 'game-title-group');
     const titleHeading = el('h2', 'game-title');
     const cardLink = el('a', 'game-card-link', game.title);
@@ -448,7 +448,7 @@
         badges.appendChild(el('span', cls, sys));
       });
       sysItem.appendChild(badges);
-      platformDateGroup.appendChild(sysItem);
+      content.appendChild(sysItem);
     }
 
     if (game.launch_date) {
