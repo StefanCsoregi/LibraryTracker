@@ -291,7 +291,7 @@ class GameDatabase:
     def upsert_games(
         self, games: Iterable[GameRecord], now: datetime | None = None
     ) -> tuple[int, int]:
-        """Insert new games or update existing games without touching added_at or user_action.
+        """Insert/update catalog data without touching added_at, Bought, or personal actions.
 
         Returns (added_count, updated_count).
         """
