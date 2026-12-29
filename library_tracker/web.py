@@ -675,8 +675,6 @@ def create_app(
 
         db = get_db()
         clear_action = str(payload.get("action_key") or "")
-        if clear_action == UserAction.BOUGHT.value and parsed is not None:
-            return jsonify({"error": "Invalid action payload."}), 400
         updated = db.set_user_action(
             fs_id,
             parsed,
