@@ -753,7 +753,7 @@
       els.resultsMeta.textContent =
         data.total === 0
           ? '0 games match'
-          : `Showing ${startIdx}–${endIdx} of ${data.total.toLocaleString()} games`;
+          : `${startIdx}–${endIdx} of ${data.total.toLocaleString()}`;
 
       els.list.innerHTML = '';
       if (!data.games || data.games.length === 0) {
