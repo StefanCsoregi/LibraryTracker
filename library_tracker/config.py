@@ -55,7 +55,7 @@ class RefreshTimeEntry:
 class ScheduleConfig:
     """Recurring daily schedule settings."""
 
-    timezone: str = "UTC"
+    timezone: str = "Europe/Bucharest"
     refresh_times: list[RefreshTimeEntry] = field(
         default_factory=lambda: [
             RefreshTimeEntry(name="Refresh 1", hour=4, minute=0),
