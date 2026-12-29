@@ -159,6 +159,11 @@ class TestDatabase(unittest.TestCase):
             self.assertEqual(game["is_available"], 1)
             self.assertEqual(game["lowest_price"], 24.99)
             self.assertEqual(game["bought"], 1)
+            migrated.set_user_action("legacy", None, clear_action="Bought")
+
+        # A later startup must not re-import the cleared legacy Bought marker.
+        with GameDatabase(legacy_path) as reopened:
+            self.assertEqual(reopened.get_game("legacy")["bought"], 0)
 
     def test_backup_copies_database_and_retains_twenty(self) -> None:
         self.db.upsert_games([GameRecord(fs_id="1", title="Backup fixture")])
