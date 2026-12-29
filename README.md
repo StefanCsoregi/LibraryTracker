@@ -23,20 +23,24 @@ Built to run reliably on an **Oracle Cloud Always Free Linux VM** (ARM64 Ampere 
 - **Paginated games list**: Configurable via `web.page_size` (default: **25** games per page).
 - **Rich game cards**:
   - Entire card opens the game on the configured store in a new tab.
+  - Clicking the game image toggles extra game and price information.
   - Bold title, image, highlighted badges for supported systems, launch date, and categories.
   - Large bold price display — strikethrough regular price + discounted price + discount % + expiry date when discounted.
   - Catalog description (`product_catalog_description_s`), publisher, `PEGI <value>`, `Co-op`, `Single System (X-Y)`, `Local Wireless (X-Y)`, `Online (X-Y)`, and `Demo available`.
-  - Reaction emoticon pill and clickable **Like**, **Dislike**, **Neutral**, and **Bought** buttons that persist immediately (click an active button again to clear it).
+  - Clickable **Like**, **Dislike**, **Neutral**, and **Bought** buttons that persist immediately and indicate the active action (click an active button again to clear it).
 - **Sorting**: Discount %, Price (lowest), Price (highest), Date (newest), Date (oldest).
 - **Filtering** (sidebar on desktop, slide-over drawer on mobile, synced to URL):
   - Playable on (defaults to the most common supported systems)
   - Discounted only
   - Genre (`game_category`)
+  - Game type (`game_type`, all values selected by default)
+  - Added After date (clearable)
   - Multiplayer (`Co-op play`, `Local multiplayer`)
   - Text search (`title` and `publisher`)
   - Actions (default: `Liked`, `Neutral`, `No action` checked; `Bought`, `Disliked` unchecked)
   - Demo available
 - **Refresh Errors page (`/errors`)**: View all or unread-only errors with badge count in the nav bar, mark individual errors as read, or mark all as read.
+- **Not Found page**: Unknown pages and pages outside a logged-in user's access areas show a 404 page with the appropriate Sign In or Sign Out action.
 
 ## Quick Start
 

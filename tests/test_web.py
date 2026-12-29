@@ -74,6 +74,7 @@ class TestWebApp(unittest.TestCase):
                         fs_id="1",
                         title="Terranigma Switch 2",
                         nsuid="70010000000001",
+                        game_type="GAME",
                         url="/en-gb/Games/Terranigma-1.html",
                         systems=["Nintendo Switch 2"],
                         game_categories=["action", "rpg"],
@@ -95,6 +96,7 @@ class TestWebApp(unittest.TestCase):
                         fs_id="2",
                         title="Hollow Indie",
                         nsuid="70010000000002",
+                        game_type="DLC",
                         url="/en-gb/Games/Hollow-Indie-2.html",
                         systems=["Nintendo Switch"],
                         game_categories=["action", "platformer"],
@@ -262,6 +264,13 @@ class TestWebApp(unittest.TestCase):
         self.assertEqual(self.client.get("/api/games").status_code, 401)
         self.assertEqual(self.client.get("/health").status_code, 200)
 
+    def test_not_found_page_shows_sign_in_for_guests(self) -> None:
+        response = self.client.get("/missing-page")
+        self.assertEqual(response.status_code, 404)
+        self.assertIn(b"Page Not Found", response.data)
+        self.assertIn(b"Sign In", response.data)
+        self.assertNotIn(b"Sign Out", response.data)
+
     def test_login_rejects_bad_captcha_and_reused_captcha(self) -> None:
         csrf, code = self._get_csrf_and_captcha()
         # Wrong captcha fails
@@ -307,13 +316,19 @@ class TestWebApp(unittest.TestCase):
     def test_multiple_users_receive_only_their_granted_area(self) -> None:
         self._login("reader", "reader-test-password")
         self.assertEqual(self.client.get("/").status_code, 200)
-        self.assertEqual(self.client.get("/errors").status_code, 403)
+        denied_page = self.client.get("/errors")
+        self.assertEqual(denied_page.status_code, 404)
+        self.assertIn(b"Sign Out", denied_page.data)
+        self.assertNotIn(b"Sign In", denied_page.data)
         self.assertEqual(self.client.get("/api/errors").status_code, 403)
+        missing_page = self.client.get("/missing-page")
+        self.assertEqual(missing_page.status_code, 404)
+        self.assertIn(b"Sign Out", missing_page.data)
 
         self.client.post("/logout", data={"csrf_token": self._csrf_from_session()})
         self._login("auditor", "auditor-test-password")
         self.assertEqual(self.client.get("/errors").status_code, 200)
-        self.assertEqual(self.client.get("/").status_code, 403)
+        self.assertEqual(self.client.get("/").status_code, 404)
 
     def test_refresh_icon_is_admin_only(self) -> None:
         csrf = self._login()
@@ -446,6 +461,29 @@ class TestWebApp(unittest.TestCase):
         library_page = self.client.get("/")
         self.assertIn(b'type="date"', library_page.data)
         self.assertIn(b'id="filter-added-after"', library_page.data)
+        self.assertIn(b'id="clear-added-after"', library_page.data)
+
+    def test_game_type_filter_defaults_to_all_and_can_be_restricted(self) -> None:
+        self._login()
+        options = self.client.get("/api/filters").get_json()
+        self.assertEqual(options["game_types"], ["DLC", "GAME"])
+
+        default_response = self.client.get("/api/games")
+        self.assertEqual(
+            [game["fs_id"] for game in default_response.get_json()["games"]],
+            ["2", "1"],
+        )
+        filtered_response = self.client.get("/api/games?game_types=GAME")
+        self.assertEqual(
+            [game["fs_id"] for game in filtered_response.get_json()["games"]],
+            ["1"],
+        )
+        empty_response = self.client.get("/api/games?game_types_explicit=1")
+        self.assertEqual(empty_response.get_json()["games"], [])
+
+        library_page = self.client.get("/").data.decode()
+        self.assertRegex(library_page, r'name="game_types"\s+value="DLC"\s+checked')
+        self.assertRegex(library_page, r'name="game_types"\s+value="GAME"\s+checked')
 
     def test_all_sorts_and_filters(self) -> None:
         self._login()

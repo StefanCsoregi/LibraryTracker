@@ -892,7 +892,7 @@ class GameDatabase:
         return self.get_game(game["fs_id"])
 
     def get_filter_options(self) -> dict[str, list[str]]:
-        """Return distinct sorted values for system_names_txt and game_category."""
+        """Return distinct sorted values for systems, genres, and game types."""
         system_rows = self._conn.execute(
             """
             SELECT DISTINCT j.value AS val
@@ -931,7 +931,19 @@ class GameDatabase:
                     genres_set.add(cleaned)
         genres = sorted(genres_set)
 
-        return {"systems": systems, "genres": genres}
+        game_type_rows = self._conn.execute(
+            """
+            SELECT DISTINCT TRIM(game_type) AS val
+            FROM games
+            WHERE game_type IS NOT NULL AND TRIM(game_type) != ''
+            """
+        ).fetchall()
+        game_types = sorted(
+            {str(row["val"]).strip() for row in game_type_rows},
+            key=str.casefold,
+        )
+
+        return {"systems": systems, "genres": genres, "game_types": game_types}
 
     def search_games(
         self,
@@ -939,6 +951,7 @@ class GameDatabase:
         search: str | None = None,
         systems: list[str] | None = None,
         genres: list[str] | None = None,
+        game_types: list[str] | None = None,
         availability: list[str] | None = None,
         added_after: str | None = None,
         discounted_only: bool = False,
@@ -992,6 +1005,16 @@ class GameDatabase:
                     )"""
                 )
                 params.extend(clean_genres)
+
+        if game_types is not None:
+            clean_game_types = [value.strip().lower() for value in game_types if value.strip()]
+            if not clean_game_types:
+                return [], 0
+            placeholders = ",".join("?" for _ in clean_game_types)
+            clauses.append(
+                f"LOWER(TRIM(COALESCE(games.game_type, ''))) IN ({placeholders})"
+            )
+            params.extend(clean_game_types)
 
         if availability is not None:
             selected = {value.strip().lower() for value in availability}

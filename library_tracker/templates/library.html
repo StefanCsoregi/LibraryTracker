@@ -99,12 +99,21 @@
 
           <div class="filter-section">
             <label class="filter-heading" for="filter-added-after">Added After</label>
-            <input
-              type="date"
-              id="filter-added-after"
-              name="added_after"
-              class="input"
-            >
+            <div class="date-filter-control">
+              <input
+                type="date"
+                id="filter-added-after"
+                name="added_after"
+                class="input"
+              >
+              <button
+                type="button"
+                class="btn btn-sm"
+                id="clear-added-after"
+                aria-label="Clear Added After date"
+                disabled
+              >Clear</button>
+            </div>
           </div>
 
           <div class="filter-section">
@@ -191,6 +200,27 @@
             </div>
           </div>
 
+          <div class="filter-section">
+            <p class="filter-heading">Game Type</p>
+            <div class="check-list scrollable" id="filter-game-types">
+              {% if game_types %}
+                {% for game_type in game_types %}
+                  <label class="check-item">
+                    <input
+                      type="checkbox"
+                      name="game_types"
+                      value="{{ game_type }}"
+                      checked
+                    >
+                    <span>{{ game_type }}</span>
+                  </label>
+                {% endfor %}
+              {% else %}
+                <span class="results-meta">No game types indexed yet.</span>
+              {% endif %}
+            </div>
+          </div>
+
           <div class="filters-footer">
             <button type="button" class="btn btn-ghost" id="reset-filters-btn">Reset Defaults</button>
             <button type="button" class="btn btn-primary filters-close" id="apply-close-btn">Done</button>
@@ -234,6 +264,7 @@
       csrfToken: {{ csrf_token | tojson }},
       pageSize: {{ page_size | tojson }},
       defaultSystems: {{ default_systems | tojson }},
+      defaultGameTypes: {{ default_game_types | tojson }},
       defaultActions: {{ default_actions | tojson }},
       defaultAvailability: {{ default_availability | tojson }},
       placeholderImg: {{ url_for('static', filename='img/placeholder.svg') | tojson }}
