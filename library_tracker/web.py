@@ -180,6 +180,8 @@ def _serialize_game(row: dict[str, Any], store_base_url: str) -> dict[str, Any]:
         "added_at": row.get("added_at"),
         "user_action": row.get("user_action"),
         "user_action_updated_at": row.get("user_action_updated_at"),
+        "bought": bool(row.get("bought")),
+        "bought_updated_at": row.get("bought_updated_at"),
         "source_change_date": row.get("source_change_date"),
     }
 
@@ -605,6 +607,7 @@ def create_app(
                 local_multiplayer_only=local_mp_only,
                 demo_only=demo_only,
                 actions=actions,
+                user_id=session.get("username", ""),
                 sort=sort,
                 page=page,
                 page_size=page_size,
@@ -627,6 +630,7 @@ def create_app(
                 local_multiplayer_only=local_mp_only,
                 demo_only=demo_only,
                 actions=actions,
+                user_id=session.get("username", ""),
                 sort=sort,
                 page=page,
                 page_size=page_size,
@@ -670,7 +674,13 @@ def create_app(
                 return jsonify({"error": str(exc)}), 400
 
         db = get_db()
-        updated = db.set_user_action(fs_id, parsed)
+        clear_action = str(payload.get("action_key") or "")
+        updated = db.set_user_action(
+            fs_id,
+            parsed,
+            user_id=session.get("username", ""),
+            clear_action=clear_action,
+        )
         if updated is None:
             return jsonify({"error": "Game not found."}), 404
 
@@ -679,6 +689,8 @@ def create_app(
                 "fs_id": updated["fs_id"],
                 "user_action": updated["user_action"],
                 "user_action_updated_at": updated["user_action_updated_at"],
+                "bought": bool(updated.get("bought")),
+                "bought_updated_at": updated.get("bought_updated_at"),
             }
         )
 

@@ -33,7 +33,7 @@ class TestDatabase(unittest.TestCase):
         )
         self.assertEqual((added, updated), (1, 0))
 
-        self.db.set_user_action("100", UserAction.LIKED, now=t1)
+        self.db.set_user_action("100", UserAction.LIKED, user_id="alice", now=t1)
 
         added2, updated2 = self.db.upsert_games(
             [
@@ -44,13 +44,14 @@ class TestDatabase(unittest.TestCase):
         )
         self.assertEqual((added2, updated2), (1, 1))
 
-        game100 = self.db.get_game("100")
+        game100 = self.db.get_game("100", user_id="alice")
         assert game100 is not None
         self.assertEqual(game100["title"], "Updated Title")
         self.assertEqual(game100["added_at"], "2026-12-20T04:00:00Z")
         self.assertEqual(game100["updated_at"], "2026-12-21T16:00:00Z")
         self.assertEqual(game100["user_action"], "Liked")
         self.assertEqual(game100["user_action_updated_at"], "2026-12-20T04:00:00Z")
+        self.assertIsNone(self.db.get_game("100", user_id="bob")["user_action"])
 
         game200 = self.db.get_game("200")
         assert game200 is not None
@@ -137,8 +138,8 @@ class TestDatabase(unittest.TestCase):
         conn.execute(
             """
             INSERT INTO games (
-                fs_id, title, current_price, added_at, updated_at
-            ) VALUES (?, ?, ?, ?, ?)
+                fs_id, title, current_price, added_at, updated_at, user_action
+            ) VALUES (?, ?, ?, ?, ?, ?)
             """,
             (
                 "legacy",
@@ -146,6 +147,7 @@ class TestDatabase(unittest.TestCase):
                 24.99,
                 "2026-01-01T00:00:00Z",
                 "2026-01-01T00:00:00Z",
+                "Bought",
             ),
         )
         conn.commit()
@@ -156,6 +158,12 @@ class TestDatabase(unittest.TestCase):
             assert game is not None
             self.assertEqual(game["is_available"], 1)
             self.assertEqual(game["lowest_price"], 24.99)
+            self.assertEqual(game["bought"], 1)
+            migrated.set_user_action("legacy", None, clear_action="Bought")
+
+        # A later startup must not re-import the cleared legacy Bought marker.
+        with GameDatabase(legacy_path) as reopened:
+            self.assertEqual(reopened.get_game("legacy")["bought"], 0)
 
     def test_backup_copies_database_and_retains_twenty(self) -> None:
         self.db.upsert_games([GameRecord(fs_id="1", title="Backup fixture")])
@@ -173,18 +181,40 @@ class TestDatabase(unittest.TestCase):
         self.assertEqual(len(backups), 20)
         self.assertFalse(first_backup.exists())
 
+    def test_user_actions_are_isolated_and_bought_is_global(self) -> None:
+        self.db.upsert_games([GameRecord(fs_id="1", title="Shared game")])
+        self.db.set_user_action("1", UserAction.LIKED, user_id="alice")
+        self.db.set_user_action("1", UserAction.BOUGHT, user_id="alice")
+
+        alice = self.db.get_game("1", user_id="alice")
+        bob = self.db.get_game("1", user_id="bob")
+        assert alice is not None and bob is not None
+        self.assertEqual(alice["user_action"], "Liked")
+        self.assertTrue(alice["bought"])
+        self.assertIsNone(bob["user_action"])
+        self.assertTrue(bob["bought"])
+
+        self.db.set_user_action("1", None, user_id="alice", clear_action="Liked")
+        self.assertIsNone(self.db.get_game("1", user_id="alice")["user_action"])
+        self.assertTrue(self.db.get_game("1", user_id="bob")["bought"])
+
+        self.db.set_user_action("1", None, user_id="bob", clear_action="Bought")
+        self.assertFalse(self.db.get_game("1", user_id="alice")["bought"])
+
     def test_user_action_check_constraint(self) -> None:
         self.db.upsert_games([GameRecord(fs_id="1", title="Test Game")])
-        for valid in ("Liked", "Disliked", "Neutral", "Bought"):
-            row = self.db.set_user_action("1", UserAction.parse(valid.lower()))
+        for valid in ("Liked", "Disliked", "Neutral"):
+            row = self.db.set_user_action("1", UserAction.parse(valid.lower()), user_id="alice")
             assert row is not None
             self.assertEqual(row["user_action"], valid)
 
-        # Direct SQL must reject invalid action values
         conn = sqlite3.connect(str(self.db_path))
         try:
             with self.assertRaises(sqlite3.IntegrityError):
-                conn.execute("UPDATE games SET user_action = 'Invalid' WHERE fs_id = '1'")
+                conn.execute(
+                    "INSERT INTO user_game_actions (user_id, fs_id, action, updated_at) VALUES (?, ?, ?, ?)",
+                    ("alice", "1", "Bought", "2026-12-29T00:00:00Z"),
+                )
                 conn.commit()
         finally:
             conn.close()
