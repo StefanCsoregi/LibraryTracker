@@ -102,6 +102,10 @@ def parse_game_doc(doc: dict[str, Any]) -> GameRecord | None:
     catalog_desc_raw = doc.get("product_catalog_description_s")
     age_rating_val_raw = doc.get("age_rating_value")
 
+    system_names = _as_str_list(doc.get("system_names_txt"))
+    if not system_names:
+        system_names = _as_str_list(doc.get("required_system_txt"))
+
     return GameRecord(
         fs_id=str(fs_id_raw).strip(),
         title=str(title_raw).strip(),
@@ -109,7 +113,7 @@ def parse_game_doc(doc: dict[str, Any]) -> GameRecord | None:
         nsuids=nsuids,
         url=str(doc["url"]).strip() if doc.get("url") else None,
         game_type=str(doc["type"]).strip() if doc.get("type") else None,
-        systems=_as_str_list(doc.get("system_names_txt")),
+        systems=system_names,
         system_types=_as_str_list(doc.get("system_type")),
         categories=pretty_categories or _as_str_list(doc.get("game_categories_txt")),
         game_categories=game_categories,
