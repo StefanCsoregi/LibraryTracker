@@ -454,7 +454,6 @@
     if (game.launch_date) {
       const dateItem = el('div', 'meta-item');
       dateItem.classList.add('launch-date-item');
-      dateItem.appendChild(el('span', 'meta-label', 'Launch:'));
       dateItem.appendChild(el('span', null, game.launch_date));
       platformDateGroup.appendChild(dateItem);
     }
@@ -463,7 +462,6 @@
     if (Array.isArray(game.categories) && game.categories.length > 0) {
       const catItem = el('div', 'meta-item');
       catItem.classList.add('categories-item');
-      catItem.appendChild(el('span', 'meta-label', 'Categories:'));
       catItem.appendChild(el('span', 'cat-list', game.categories.map(formatCategory).join(', ')));
       row1.appendChild(catItem);
     }
@@ -515,7 +513,6 @@
     }
     if (game.publisher) {
       const pubItem = el('div', 'meta-item');
-      pubItem.appendChild(el('span', 'meta-label', 'Publisher:'));
       pubItem.appendChild(el('span', null, game.publisher));
       row2.appendChild(pubItem);
     }
