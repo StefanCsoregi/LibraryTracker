@@ -75,7 +75,7 @@ class StoreApiConfig:
 
     search_url: str = "https://searching.nintendo-europe.com/en/select"
     search_query: str = "*"
-    search_filter_query: str = "type:GAME"
+    search_filter_query: str = "type:GAME OR type:DLC"
     page_size: int = 200
     price_url: str = "https://api.ec.nintendo.com/v1/price"
     price_country: str = "DE"
@@ -255,7 +255,9 @@ def load_config(path: str | Path = "config.yaml") -> AppConfig:
     api_cfg = StoreApiConfig(
         search_url=str(raw_api.get("search_url", StoreApiConfig.search_url)).strip(),
         search_query=str(raw_api.get("search_query", "*")).strip(),
-        search_filter_query=str(raw_api.get("search_filter_query", "type:GAME")).strip(),
+        search_filter_query=str(
+            raw_api.get("search_filter_query", "type:GAME OR type:DLC")
+        ).strip(),
         page_size=page_size,
         price_url=str(raw_api.get("price_url", StoreApiConfig.price_url)).strip(),
         price_country=country,
