@@ -630,6 +630,7 @@ def create_app(
                 local_multiplayer_only=local_mp_only,
                 demo_only=demo_only,
                 actions=actions,
+                user_id=session.get("username", ""),
                 sort=sort,
                 page=page,
                 page_size=page_size,
