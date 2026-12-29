@@ -4,7 +4,7 @@
 schedule:
   # IANA timezone used to interpret the daily refresh times below.
   # Examples: "UTC", "Europe/Bucharest", "Europe/Berlin", "Europe/London"
-  timezone: "UTC"
+  timezone: "Europe/Bucharest"
 
   # Daily recurrence times (24-hour "HH:MM" or 12-hour "4 AM" / "4:00 PM" format).
   # Add, remove, or edit entries as needed, then restart the daemon/service.
