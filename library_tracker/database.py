@@ -243,8 +243,7 @@ class GameDatabase:
                 )
             # Bought is the only legacy action whose ownership is global.
             self._conn.execute(
-                """UPDATE games SET bought = 1,
-                       bought_updated_at = COALESCE(bought_updated_at, user_action_updated_at)
+                """UPDATE games SET bought = 1
                    WHERE user_action = 'Bought' AND bought = 0"""
             )
 
