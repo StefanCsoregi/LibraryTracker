@@ -447,6 +447,9 @@
         else if (sys === 'Nintendo Switch') cls += ' switch';
         badges.appendChild(el('span', cls, sys));
       });
+      if (game.game_type === 'DLC') {
+        badges.appendChild(el('span', 'sys-badge dlc', 'DLC'));
+      }
       sysItem.appendChild(badges);
       platformDateGroup.appendChild(sysItem);
     }
