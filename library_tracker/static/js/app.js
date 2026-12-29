@@ -448,7 +448,7 @@
         badges.appendChild(el('span', cls, sys));
       });
       sysItem.appendChild(badges);
-      content.appendChild(sysItem);
+      top.appendChild(sysItem);
     }
 
     if (game.launch_date) {
