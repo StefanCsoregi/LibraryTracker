@@ -594,7 +594,7 @@ class TestWebApp(unittest.TestCase):
 
         self.client.post("/logout", data={"csrf_token": owner_csrf})
         reader_csrf = self._login("reader", "reader-test-password")
-        all_games = self.client.get("/api/games?systems=Nintendo+Switch").get_json()["games"]
+        all_games = self.client.get("/api/games?systems=Nintendo+Switch&actions=Bought").get_json()["games"]
         hollow = next(game for game in all_games if game["fs_id"] == "2")
         self.assertIsNone(hollow["user_action"])
         self.assertTrue(hollow["bought"])
