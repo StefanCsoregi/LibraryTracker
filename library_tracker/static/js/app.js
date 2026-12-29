@@ -15,13 +15,16 @@
   const defaultAvailability = Array.isArray(boot.defaultAvailability)
     ? boot.defaultAvailability
     : ['Available'];
+  const defaultGameTypes = Array.isArray(boot.defaultGameTypes)
+    ? boot.defaultGameTypes
+    : [];
   const placeholderImg = boot.placeholderImg || '';
 
   const ACTION_META = {
-    Liked: { emoji: '👍', label: 'Like', pill: 'Liked' },
-    Disliked: { emoji: '👎', label: 'Dislike', pill: 'Disliked' },
-    Neutral: { emoji: '🤔', label: 'Neutral', pill: 'Neutral' },
-    Bought: { emoji: '🛒', label: 'Bought', pill: 'Bought' },
+    Liked: { emoji: '👍', label: 'Like' },
+    Disliked: { emoji: '👎', label: 'Dislike' },
+    Neutral: { emoji: '🤔', label: 'Neutral' },
+    Bought: { emoji: '🛒', label: 'Bought' },
   };
   const ACTION_ORDER = ['Liked', 'Disliked', 'Neutral', 'Bought'];
 
@@ -33,6 +36,7 @@
     coop: document.getElementById('filter-coop'),
     localMp: document.getElementById('filter-local-mp'),
     addedAfter: document.getElementById('filter-added-after'),
+    clearAddedAfter: document.getElementById('clear-added-after'),
     sort: document.getElementById('sort-select'),
     list: document.getElementById('games-list'),
     pagination: document.getElementById('pagination'),
@@ -249,6 +253,19 @@
     const genres = getCheckedValues('genres');
     genres.forEach((g) => params.append('genres', g));
 
+    if (hasAnyCheckboxes('game_types')) {
+      const gameTypes = getCheckedValues('game_types');
+      if (gameTypes.length === 0) {
+        params.set('game_types_explicit', '1');
+      } else {
+        const selected = gameTypes.slice().sort().join('|');
+        const defaults = defaultGameTypes.slice().sort().join('|');
+        if (selected !== defaults) {
+          gameTypes.forEach((gameType) => params.append('game_types', gameType));
+        }
+      }
+    }
+
     const actions = getCheckedValues('actions');
     if (actions.length > 0) {
       actions.forEach((a) => params.append('actions', a));
@@ -279,6 +296,10 @@
     if (els.coop.checked) count += 1;
     if (els.localMp.checked) count += 1;
     count += getCheckedValues('genres').length;
+
+    const gameTypes = getCheckedValues('game_types').slice().sort().join('|');
+    const defGameTypes = defaultGameTypes.slice().sort().join('|');
+    if (hasAnyCheckboxes('game_types') && gameTypes !== defGameTypes) count += 1;
 
     const systems = getCheckedValues('systems').slice().sort().join('|');
     const defSys = defaultSystems.slice().sort().join('|');
@@ -314,6 +335,12 @@
       setCheckedValues('genres', params.getAll('genres'));
     }
 
+    if (params.has('game_types')) {
+      setCheckedValues('game_types', params.getAll('game_types'));
+    } else if (params.get('game_types_explicit') === '1') {
+      setCheckedValues('game_types', []);
+    }
+
     if (params.has('actions')) {
       setCheckedValues('actions', params.getAll('actions'));
     } else if (params.get('actions_explicit') === '1') {
@@ -335,6 +362,9 @@
 
     const pageParam = parseInt(params.get('page') || '1', 10);
     if (!Number.isNaN(pageParam) && pageParam > 0) currentPage = pageParam;
+    if (els.clearAddedAfter) {
+      els.clearAddedAfter.disabled = !els.addedAfter.value;
+    }
   }
 
   function resetFilters() {
@@ -344,8 +374,10 @@
     els.coop.checked = false;
     els.localMp.checked = false;
     els.addedAfter.value = '';
+    if (els.clearAddedAfter) els.clearAddedAfter.disabled = true;
     setCheckedValues('systems', defaultSystems);
     setCheckedValues('genres', []);
+    setCheckedValues('game_types', defaultGameTypes);
     setCheckedValues('actions', defaultActions);
     setCheckedValues('availability', defaultAvailability);
     els.sort.value = 'discount_desc';
@@ -365,20 +397,15 @@
     document.body.style.overflow = '';
   }
 
-  function renderReactionPill(action) {
-    if (!action || !ACTION_META[action]) return null;
-    const meta = ACTION_META[action];
-    const pill = el('span', `reaction-pill ${meta.pill}`, `${meta.emoji} ${meta.pill}`);
-    pill.dataset.reactionPill = '1';
-    return pill;
-  }
-
   function renderGameCard(game) {
     const card = el('article', 'game-card');
     card.dataset.fsId = game.fs_id;
 
     // Artwork
-    const media = el('div', 'game-media');
+    const media = el('button', 'game-media');
+    media.type = 'button';
+    media.setAttribute('aria-label', `Show extra information for ${game.title}`);
+    media.setAttribute('aria-expanded', 'false');
     const img = el('img');
     img.src = game.image_url || placeholderImg;
     img.alt = game.title;
@@ -394,7 +421,7 @@
     // Content column
     const content = el('div', 'game-content');
 
-    // Top: Title (entire card link) + current reaction pill
+    // Top: title (the card link opens the game in the store)
     const top = el('div', 'game-top');
     const titleGroup = el('div', 'game-title-group');
     const titleHeading = el('h2', 'game-title');
@@ -405,16 +432,6 @@
     titleHeading.appendChild(cardLink);
     titleGroup.appendChild(titleHeading);
     top.appendChild(titleGroup);
-
-    const reactionSlot = el('div', 'reaction-slot');
-    const initialPill = renderReactionPill(game.user_action);
-    if (initialPill) reactionSlot.appendChild(initialPill);
-    const infoButton = el('button', 'game-info-btn', 'ℹ️');
-    infoButton.type = 'button';
-    infoButton.setAttribute('aria-label', `Show information for ${game.title}`);
-    infoButton.setAttribute('aria-expanded', 'false');
-    reactionSlot.appendChild(infoButton);
-    top.appendChild(reactionSlot);
     content.appendChild(top);
 
     // Row 1: Playable on (Switch 2 distinguished) | Launch date | Categories
@@ -555,7 +572,7 @@
     const infoPanel = el('div', 'game-info-panel');
     infoPanel.hidden = true;
     infoPanel.id = `game-info-${game.fs_id}`;
-    infoButton.setAttribute('aria-controls', infoPanel.id);
+    media.setAttribute('aria-controls', infoPanel.id);
     const infoList = el('dl', 'game-info-list');
     const addInfoItem = (label, value) => {
       if (value === undefined || value === null || value === '') return;
@@ -591,22 +608,16 @@
         game.is_available ? 'Available at source' : 'Unavailable at source'
       );
     }
-    if (game.user_action_updated_at) {
-      addInfoItem(
-        'Action last updated',
-        formatRomanianDateTime(game.user_action_updated_at)
-      );
-    }
     infoPanel.appendChild(infoList);
-    infoButton.addEventListener('click', (event) => {
+    media.addEventListener('click', (event) => {
       event.preventDefault();
       event.stopPropagation();
       infoPanel.hidden = !infoPanel.hidden;
       const isExpanded = !infoPanel.hidden;
-      infoButton.setAttribute('aria-expanded', String(isExpanded));
-      infoButton.setAttribute(
+      media.setAttribute('aria-expanded', String(isExpanded));
+      media.setAttribute(
         'aria-label',
-        `${isExpanded ? 'Hide' : 'Show'} information for ${game.title}`
+        `${isExpanded ? 'Hide' : 'Show'} extra information for ${game.title}`
       );
     });
     content.appendChild(infoPanel);
@@ -650,13 +661,6 @@
         b.classList.toggle('active', active);
         b.setAttribute('aria-pressed', active ? 'true' : 'false');
       });
-
-      const slot = card.querySelector('.reaction-slot');
-      if (slot) {
-        slot.innerHTML = '';
-        const newPill = renderReactionPill(game.user_action);
-        if (newPill) slot.appendChild(newPill);
-      }
 
       showToast(
         game.user_action
@@ -756,7 +760,11 @@
         const empty = el('div', 'state-card');
         empty.appendChild(el('h2', null, 'No games match your filters'));
         empty.appendChild(
-          el('p', null, 'Try adjusting your search, platforms, genres, or action checkboxes.')
+          el(
+            'p',
+            null,
+            'Try adjusting your search, platforms, genres, game types, or action checkboxes.'
+          )
         );
         const btn = el('button', 'btn btn-primary btn-sm', 'Reset Filters');
         btn.type = 'button';
@@ -795,9 +803,21 @@
 
   els.form.addEventListener('change', (event) => {
     if (event.target === els.search) return;
+    if (event.target === els.addedAfter && els.clearAddedAfter) {
+      els.clearAddedAfter.disabled = !els.addedAfter.value;
+    }
     currentPage = 1;
     loadGames();
   });
+
+  if (els.clearAddedAfter) {
+    els.clearAddedAfter.addEventListener('click', () => {
+      els.addedAfter.value = '';
+      els.clearAddedAfter.disabled = true;
+      currentPage = 1;
+      loadGames();
+    });
+  }
 
   els.search.addEventListener('input', () => {
     clearTimeout(searchTimer);

@@ -296,12 +296,27 @@ def create_app(
                 if area and not session.get("is_admin") and area not in session.get("areas", []):
                     if request.path.startswith("/api/"):
                         return jsonify({"error": "You do not have access to this area."}), 403
-                    return "You do not have access to this area.", 403
+                    return render_not_found()
                 return view(*args, **kwargs)
 
             return wrapped
 
         return decorate
+
+    def render_not_found() -> tuple[str, int]:
+        authenticated = bool(session.get("authenticated"))
+        csrf_token = _ensure_csrf_token() if authenticated else None
+        return render_template(
+            "not_found.html",
+            authenticated=authenticated,
+            csrf_token=csrf_token,
+        ), 404
+
+    @app.errorhandler(404)
+    def page_not_found(_error: Any) -> Any:
+        if request.path.startswith("/api/"):
+            return jsonify({"error": "Not found."}), 404
+        return render_not_found()
 
     @app.get("/health")
     def health() -> Response:
@@ -473,7 +488,9 @@ def create_app(
             page_size=app_config.web.page_size,
             systems=filter_options["systems"],
             genres=filter_options["genres"],
+            game_types=filter_options["game_types"],
             default_systems=_DEFAULT_SYSTEMS,
+            default_game_types=filter_options["game_types"],
             all_actions=_ALL_FILTER_ACTIONS,
             default_actions=_DEFAULT_ACTIONS,
             default_availability=_DEFAULT_AVAILABILITY,
@@ -508,6 +525,7 @@ def create_app(
             {
                 "systems": opts["systems"],
                 "genres": opts["genres"],
+                "game_types": opts["game_types"],
                 "default_systems": _DEFAULT_SYSTEMS,
                 "all_actions": _ALL_FILTER_ACTIONS,
                 "default_actions": _DEFAULT_ACTIONS,
@@ -521,7 +539,7 @@ def create_app(
         db = get_db()
 
         def _get_list_param(name: str, default: list[str] | None) -> list[str] | None:
-            # Explicit empty marker `systems_set=1` lets the client represent "0 checked".
+            # Explicit empty markers let multi-select filters represent "0 checked".
             if name in request.args:
                 return request.args.getlist(name)
             if request.args.get(f"{name}_explicit") == "1":
@@ -531,6 +549,7 @@ def create_app(
         search = request.args.get("q", "").strip()
         systems = _get_list_param("systems", _DEFAULT_SYSTEMS)
         genres = _get_list_param("genres", None)
+        game_types = _get_list_param("game_types", None)
         actions = _get_list_param("actions", _DEFAULT_ACTIONS)
         availability = _get_list_param("availability", _DEFAULT_AVAILABILITY)
         added_after = request.args.get("added_after", "").strip() or None
@@ -562,6 +581,7 @@ def create_app(
                 search=search or None,
                 systems=systems,
                 genres=genres,
+                game_types=game_types,
                 availability=availability,
                 added_after=added_after,
                 discounted_only=discounted_only,
@@ -583,6 +603,7 @@ def create_app(
                 search=search or None,
                 systems=systems,
                 genres=genres,
+                game_types=game_types,
                 availability=availability,
                 added_after=added_after,
                 discounted_only=discounted_only,
