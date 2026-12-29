@@ -11,7 +11,7 @@ Built to run reliably on an **Oracle Cloud Always Free Linux VM** (ARM64 Ampere 
 ### Store Aggregation & Scheduler
 - **Paginated catalog sync**: Fetches games and DLC from `https://searching.nintendo-europe.com/en/select?q=*&fq=type::GAME%20OR%20type:DLC&start=<start>&rows=<rows>` (0-indexed Solr pagination).
 - **Rich metadata**: Stores title, artwork, store URL, `system_names_txt` (including `Nintendo Switch 2`), `pretty_date_s`, `date_from`, `game_category`, `product_catalog_description_s`, `publisher`, `age_rating_value`, `coop_play_b`, `players_from_system_i` / `players_to_system_i`, `players_from_local_i` / `players_to_local_i`, `players_from_online_i` / `players_to_online_i`, and `demo_availability`.
-- **Upsert & preservation**: Inserts new games and updates existing ones while preserving `added_at`, `user_action`, and `user_action_updated_at`.
+- **Upsert & preservation**: Inserts new games and updates catalog data while preserving `added_at`, the globally shared `Bought` state, and each user’s personal Like/Dislike/Neutral action.
 - **Configurable daily schedule**: Default `04:00` and `16:00` (4 AM & 4 PM) in `config.yaml`, supporting 24h (`"04:00"`) or 12h (`"4 AM"`) format and any IANA timezone.
 - **EUR pricing & active discounts**: Batched calls to `https://api.ec.nintendo.com/v1/price?country=DE&lang=en`, verifying `discount_price` against `start_datetime` and `end_datetime`.
 - **Refresh error tracking**: All refresh/pricing errors are saved in `refresh_errors` with read/unread state.
