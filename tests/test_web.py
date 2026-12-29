@@ -193,9 +193,9 @@ class TestWebApp(unittest.TestCase):
                 now=datetime(2026, 12, 26, 12, 0, 0, tzinfo=timezone.utc),
             )
             db.reconcile_catalog_availability(["1", "2", "4", "5"])
-            db.set_user_action("1", UserAction.LIKED)
+            db.set_user_action("1", UserAction.LIKED, user_id="owner")
             db.set_user_action("4", UserAction.BOUGHT)
-            db.set_user_action("5", UserAction.DISLIKED)
+            db.set_user_action("5", UserAction.DISLIKED, user_id="owner")
 
             run = db.start_refresh_run(trigger_type="scheduled:Refresh 1")
             run.status = "partial"
@@ -405,6 +405,7 @@ class TestWebApp(unittest.TestCase):
         self.assertEqual(sw2["online"], "Online (2-8)")
         self.assertTrue(sw2["demo_available"])
         self.assertEqual(sw2["user_action"], "Liked")
+        self.assertFalse(sw2["bought"])
         self.assertTrue(sw2["is_available"])
         self.assertEqual(sw2["lowest_price"], 29.99)
         self.assertIsNotNone(sw2["added_at"])
@@ -555,24 +556,57 @@ class TestWebApp(unittest.TestCase):
         csrf = self._login()
         r = self.client.post(
             "/api/games/2/action",
-            json={"action": "Bought"},
+            json={"action": "Bought", "action_key": "Bought"},
             headers={"X-CSRF-Token": csrf},
         )
         self.assertEqual(r.status_code, 200)
-        self.assertEqual(r.get_json()["user_action"], "Bought")
+        self.assertIsNone(r.get_json()["user_action"])
+        self.assertTrue(r.get_json()["bought"])
 
         # Clearing action
         r2 = self.client.post(
             "/api/games/2/action",
-            json={"action": None},
+            json={"action": None, "action_key": "Bought"},
             headers={"X-CSRF-Token": csrf},
         )
         self.assertEqual(r2.status_code, 200)
         self.assertIsNone(r2.get_json()["user_action"])
+        self.assertFalse(r2.get_json()["bought"])
 
         # Missing CSRF rejected
         r3 = self.client.post("/api/games/2/action", json={"action": "Liked"})
         self.assertEqual(r3.status_code, 403)
+
+    def test_personal_actions_are_per_user_but_bought_is_global(self) -> None:
+        owner_csrf = self._login("owner", "owner-test-password")
+        liked = self.client.post(
+            "/api/games/2/action",
+            json={"action": "Liked", "action_key": "Liked"},
+            headers={"X-CSRF-Token": owner_csrf},
+        )
+        self.assertEqual(liked.status_code, 200)
+        bought = self.client.post(
+            "/api/games/2/action",
+            json={"action": "Bought", "action_key": "Bought"},
+            headers={"X-CSRF-Token": owner_csrf},
+        )
+        self.assertTrue(bought.get_json()["bought"])
+
+        self.client.post("/logout", data={"csrf_token": owner_csrf})
+        reader_csrf = self._login("reader", "reader-test-password")
+        all_games = self.client.get("/api/games?systems=Nintendo+Switch").get_json()["games"]
+        hollow = next(game for game in all_games if game["fs_id"] == "2")
+        self.assertIsNone(hollow["user_action"])
+        self.assertTrue(hollow["bought"])
+
+        liked_filter = self.client.get(
+            "/api/games?systems=Nintendo+Switch&actions=Liked"
+        ).get_json()
+        self.assertNotIn("2", [game["fs_id"] for game in liked_filter["games"]])
+        bought_filter = self.client.get(
+            "/api/games?systems=Nintendo+Switch&actions=Bought"
+        ).get_json()
+        self.assertIn("2", [game["fs_id"] for game in bought_filter["games"]])
 
     def test_refresh_errors_view_and_mark_as_read(self) -> None:
         csrf = self._login()
