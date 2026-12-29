@@ -36,7 +36,7 @@ from .service import (
 )
 
 _DEFAULT_SYSTEMS = ["Nintendo Switch 2", "Nintendo Switch"]
-_DEFAULT_ACTIONS = ["Liked", "Neutral", "No action"]
+_DEFAULT_ACTIONS = ["No action"]
 _DEFAULT_AVAILABILITY = ["Available"]
 _ALL_FILTER_ACTIONS = ["Liked", "Neutral", "No action", "Bought", "Disliked"]
 _SORT_OPTIONS = [
