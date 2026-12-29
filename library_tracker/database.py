@@ -246,6 +246,11 @@ class GameDatabase:
                 """UPDATE games SET bought = 1
                    WHERE user_action = 'Bought' AND bought = 0"""
             )
+            # Clear the legacy marker so a later startup cannot undo a user's
+            # decision to clear Bought after the migration has completed.
+            self._conn.execute(
+                "UPDATE games SET user_action = NULL WHERE user_action = 'Bought'"
+            )
 
     def create_backup(self) -> Path:
         """Create a consistent SQLite backup and retain the newest twenty copies."""
