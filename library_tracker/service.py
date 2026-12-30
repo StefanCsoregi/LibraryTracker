@@ -13,6 +13,12 @@ from .client import StoreApiError, StoreClient
 from .config import AppConfig
 from .database import GameDatabase
 from .models import RefreshStats, utc_now
+from .movie_library import (
+    MovieApiError,
+    MovieDatabase,
+    MovieOfTheNightClient,
+    load_api_key_from_oci,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -107,7 +113,71 @@ def run_refresh(
         errors: list[str] = []
 
         try:
-            # Step 1: Paginate through search endpoint and upsert page by page (low memory usage)
+            # Step 0: Refresh Movie of the Night before the Nintendo catalogue.
+            # Each country is reconciled only after every cursor page has completed.
+            movie_cfg = config.movie_api
+            if movie_cfg.enabled:
+                if not movie_cfg.api_key_secret_ocid:
+                    msg = (
+                        "Movie of the Night refresh skipped: configure "
+                        "movie_of_the_night.api_key_secret_ocid or "
+                        "LIBRARY_TRACKER_MOVIE_API_SECRET_OCID."
+                    )
+                    errors.append(msg)
+                    database.record_refresh_error(
+                        run_id=stats.run_id, stage="movie_of_the_night",
+                        message=msg, details="No OCI Vault secret OCID configured.",
+                    )
+                    logger.warning(msg)
+                else:
+                    movie_db = MovieDatabase(config.database.path)
+                    movie_client = None
+                    try:
+                        api_key = load_api_key_from_oci(movie_cfg.api_key_secret_ocid)
+                        movie_client = MovieOfTheNightClient(
+                            api_key,
+                            base_url=movie_cfg.base_url,
+                            timeout=movie_cfg.request_timeout_seconds,
+                            max_retries=movie_cfg.max_retries,
+                            retry_backoff=movie_cfg.retry_backoff_seconds,
+                            request_delay=movie_cfg.request_delay_seconds,
+                        )
+                        for country in movie_cfg.countries:
+                            try:
+                                country_shows = movie_client.fetch_country_shows(
+                                    country, movie_cfg.catalogs
+                                )
+                                added_shows, updated_shows = movie_db.refresh_country(
+                                    country, list(movie_cfg.catalogs), country_shows
+                                )
+                                logger.info(
+                                    "Movie of the Night country=%s completed: fetched=%d added=%d updated=%d",
+                                    country, len(country_shows), added_shows, updated_shows,
+                                )
+                            except Exception as exc:
+                                msg = f"Movie of the Night refresh failed for country {country}: {exc}"
+                                errors.append(msg)
+                                database.record_refresh_error(
+                                    run_id=stats.run_id,
+                                    stage=f"movie_of_the_night:{country}",
+                                    message=msg,
+                                    details="Country availability was left unchanged because the refresh was incomplete.",
+                                )
+                                logger.exception(msg)
+                    except Exception as exc:
+                        msg = f"Movie of the Night API initialization failed: {exc}"
+                        errors.append(msg)
+                        database.record_refresh_error(
+                            run_id=stats.run_id, stage="movie_of_the_night",
+                            message=msg, details="Nintendo catalogue refresh will continue.",
+                        )
+                        logger.exception(msg)
+                    finally:
+                        if movie_client is not None:
+                            movie_client.close()
+                        movie_db.close()
+
+            # Step 1: Paginate through Nintendo search endpoint and upsert page by page (low memory usage)
             for total_found, page_start, games_page in api_client.iter_game_pages(
                 max_games=max_games
             ):
