@@ -201,10 +201,26 @@
       .replace(/\b\w/g, (c) => c.toUpperCase());
   }
 
+  function formatRefreshDateTime(iso) {
+    if (!iso) return 'Never';
+    const dt = new Date(iso);
+    if (Number.isNaN(dt.getTime())) return iso;
+    const parts = new Intl.DateTimeFormat('en-GB', {
+      timeZone: 'Europe/Bucharest',
+      day: '2-digit',
+      month: 'short',
+      hour: '2-digit',
+      minute: '2-digit',
+      hourCycle: 'h23',
+    }).formatToParts(dt);
+    const part = (type) => parts.find((item) => item.type === type)?.value || '';
+    return `${part('day')} ${part('month')} ${part('hour')}:${part('minute')}`;
+  }
+
   function updateLastRefreshDisplay(iso) {
     if (!els.lastRefresh) return;
     els.lastRefresh.dataset.iso = iso || '';
-    els.lastRefresh.textContent = formatRomanianDateTime(iso);
+    els.lastRefresh.textContent = formatRefreshDateTime(iso);
   }
 
   function updateUnreadBadge(count) {
