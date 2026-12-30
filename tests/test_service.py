@@ -11,7 +11,7 @@ from library_tracker.client import StoreApiError
 from library_tracker.config import AppConfig, DatabaseConfig, StoreApiConfig
 from library_tracker.database import GameDatabase
 from library_tracker.models import GameRecord, PriceInfo, UserAction
-from library_tracker.service import run_refresh
+from library_tracker.service import _enrich_country_shows_with_tmdb, run_refresh
 
 
 class _FakeClient:
@@ -32,7 +32,58 @@ class _FakeClient:
         pass
 
 
+class _FakeMovieDatabase:
+    def get_tmdb_refresh_state(self, show_ids):
+        return {
+            "watchmode:existing": {
+                "tmdb_id": 202,
+                "imdb_id": "tt0000202",
+                "tmdb_metadata_checked_at": "2026-12-01T00:00:00Z",
+            }
+        }
+
+
+class _FakeTmdbClient:
+    request_delay = 0
+
+    def __init__(self):
+        self.calls = []
+
+    def enrich_show(self, show, *, country, include_metadata, include_providers):
+        self.calls.append({
+            "show_id": show["id"],
+            "country": country,
+            "include_metadata": include_metadata,
+            "include_providers": include_providers,
+            "tmdb_id": show.get("tmdbId"),
+        })
+        return {"tmdbProviderAvailabilityCheckedAt": "2026-12-31T00:00:00Z"}
+
+
 class TestRefreshService(unittest.TestCase):
+    def test_tmdb_fetches_metadata_only_for_new_titles_and_providers_for_all(self) -> None:
+        tmdb = _FakeTmdbClient()
+        shows = [
+            {"id": "watchmode:new", "title": "New title", "showType": "movie"},
+            {"id": "watchmode:existing", "title": "Existing title", "showType": "series"},
+        ]
+
+        errors = _enrich_country_shows_with_tmdb(
+            tmdb, _FakeMovieDatabase(), "ro", shows
+        )
+
+        self.assertEqual(errors, [])
+        self.assertEqual(
+            [call["include_metadata"] for call in tmdb.calls],
+            [True, False],
+        )
+        self.assertEqual(
+            [call["include_providers"] for call in tmdb.calls],
+            [True, True],
+        )
+        self.assertEqual(tmdb.calls[1]["tmdb_id"], 202)
+        self.assertIn("tmdbProviderAvailabilityCheckedAt", shows[1])
+
     def test_refresh_creates_backup_before_recording_run(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             db_path = Path(tmp) / "games.db"
