@@ -140,6 +140,7 @@
       if (!response.ok) throw new Error(data.error || "Unable to update action.");
       button.classList.toggle("active", active);
       button.setAttribute("aria-pressed", active ? "true" : "false");
+      if (actionSelect.value) loadShows();
     } catch (error) {
       window.alert(error.message || "Unable to update action.");
     } finally {
