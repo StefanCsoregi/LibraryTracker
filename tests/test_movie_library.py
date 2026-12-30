@@ -142,6 +142,14 @@ class TestWatchmodeClient(unittest.TestCase):
         with self.assertRaises(MovieApiError):
             client.fetch_country_shows("ro", ["netflix"])
 
+    def test_empty_catalogue_is_a_valid_complete_snapshot(self):
+        session = _Session([
+            _Response([{"id": 1, "name": "Netflix", "regions": ["RO"]}]),
+            _Response({"titles": [], "page": 1, "total_results": 0, "total_pages": 0}),
+        ])
+        client = WatchmodeClient("test-key", session=session, request_delay=0)
+        self.assertEqual(client.fetch_country_shows("ro", ["netflix"]), [])
+
 
 class TestMovieDatabase(unittest.TestCase):
     def test_availability_is_reconciled_per_country_after_complete_snapshot(self):
