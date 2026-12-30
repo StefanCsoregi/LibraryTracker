@@ -525,7 +525,6 @@ def create_app(
             active_nav="movies",
             countries=list(app_config.movie_api.countries),
             default_country=app_config.movie_api.countries[0],
-            csrf_token=_ensure_csrf_token(),
         )
     
     @app.get("/api/shows")
