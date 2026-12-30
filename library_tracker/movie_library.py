@@ -214,11 +214,12 @@ class WatchmodeClient:
         self,
         country: str,
         providers: Iterable[str],
-        *,
-        include_details: bool = True,
-        include_sources: bool = True,
     ) -> list[dict[str, Any]]:
-        """Fetch list titles and optionally retrieve per-title details and sources."""
+        """Fetch the Romanian Watchmode catalogue using List Titles only.
+
+        Per-title details and source lookups are deliberately not used. TMDB
+        enriches new library entries and refreshes provider availability.
+        """
         source_ids, matched_providers = self._resolve_provider_ids(country, providers)
         title_records: dict[int, dict[str, Any]] = {}
         for page in self.iter_country_title_pages(country, source_ids):
@@ -228,98 +229,33 @@ class WatchmodeClient:
                 title_records[int(item["id"])] = item
 
         shows: list[dict[str, Any]] = []
-        selected_ids = set(source_ids)
-        for index, (title_id, listed_title) in enumerate(title_records.items()):
-            if include_details:
-                detail_params = {"regions": country.upper()}
-                if include_sources:
-                    detail_params["append_to_response"] = "sources"
-                title_data = self._get_json(
-                    f"/title/{title_id}/details/",
-                    detail_params,
-                )
-                if not isinstance(title_data, dict) or not isinstance(title_data.get("title"), str):
-                    raise MovieApiError(f"Watchmode returned incomplete details for title {title_id}.")
-                source_rows = title_data.get("sources") if include_sources else []
-                if include_sources and not isinstance(source_rows, list):
-                    raise MovieApiError(f"Watchmode details for title {title_id} are missing appended sources.")
-            elif include_sources:
-                # Sources can be queried independently of title metadata.
-                source_rows = self._get_json(
-                    f"/title/{title_id}/sources/",
-                    {"regions": country.upper()},
-                )
-                if not isinstance(source_rows, list):
-                    raise MovieApiError(f"Watchmode returned invalid sources for title {title_id}.")
-                title_data = listed_title
-            else:
-                # No per-title calls: retain only the data supplied by List Titles.
-                source_rows = []
-                title_data = listed_title
-
-            options: list[dict[str, Any]] = []
-            if include_sources:
-                for source in source_rows:
-                    if not isinstance(source, dict):
-                        continue
-                    source_id = source.get("source_id")
-                    source_region = source.get("region")
-                    if source_id not in selected_ids:
-                        continue
-                    if source_region and str(source_region).upper() != country.upper():
-                        continue
-                    options.append({
-                        "service": {
-                            "id": str(source_id),
-                            "name": str(source.get("name") or source_id),
-                        },
-                        "type": source.get("type"),
-                        "link": source.get("web_url"),
-                    })
-                if not options:
-                    raise MovieApiError(
-                        f"Watchmode title {title_id} was listed for the selected providers in {country.upper()} "
-                        "but its sources response contained no matching regional sources."
-                    )
-
-            title_type = str(title_data.get("type") or listed_title.get("type") or "")
+        for title_id, listed_title in title_records.items():
+            title_type = str(listed_title.get("type") or "")
             show_type = "movie" if title_type in {"movie", "tv_movie", "short_film"} else "series"
-            poster = (
-                title_data.get("posterLarge")
-                or title_data.get("posterMedium")
-                or title_data.get("poster")
-                or listed_title.get("poster")
-            )
+            poster = listed_title.get("poster")
             image_set = {
                 "verticalPoster": poster,
-                "horizontalPoster": title_data.get("backdrop") or listed_title.get("backdrop"),
+                "horizontalPoster": listed_title.get("backdrop"),
             }
-            genres = title_data.get("genre_names") or listed_title.get("genre_names") or []
+            genres = listed_title.get("genre_names") or []
             if not isinstance(genres, list):
                 genres = []
-            normalized = {
+            shows.append({
                 "id": f"watchmode:{title_id}",
                 "showType": show_type,
-                "title": title_data.get("title") or listed_title.get("title") or f"Watchmode {title_id}",
-                "originalTitle": title_data.get("original_title"),
-                "overview": title_data.get("plot_overview"),
-                "releaseYear": title_data.get("year") or listed_title.get("year"),
-                "firstAirYear": title_data.get("year") or listed_title.get("year"),
-                "lastAirYear": title_data.get("end_year"),
-                "runtime": title_data.get("runtime_minutes"),
+                "title": listed_title.get("title") or f"Watchmode {title_id}",
+                "releaseYear": listed_title.get("year"),
+                "firstAirYear": listed_title.get("year"),
+                "lastAirYear": listed_title.get("end_year"),
                 "genres": genres,
                 "imageSet": image_set,
-                "streamingOptions": {country.lower(): options},
+                "streamingOptions": {},
                 "watchmodeType": title_type,
                 "watchmodeId": title_id,
-                "imdbId": title_data.get("imdb_id") or listed_title.get("imdb_id"),
-                "tmdbId": title_data.get("tmdb_id") or listed_title.get("tmdb_id"),
+                "imdbId": listed_title.get("imdb_id"),
+                "tmdbId": listed_title.get("tmdb_id"),
                 "matchedProviders": matched_providers,
-                "watchmodeDetails": title_data if include_details else None,
-            }
-            shows.append(normalized)
-            if index < len(title_records) - 1 and self.request_delay:
-                time.sleep(self.request_delay)
+            })
         return shows
 
 # Backwards-compatible import name for any external scripts using the previous class.
