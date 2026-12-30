@@ -33,7 +33,7 @@ from .captcha import generate_captcha_code, render_captcha_svg
 from .config import AppConfig, load_config
 from .database import GameDatabase
 from .models import UserAction, utc_now
-from .movie_library import MovieDatabase
+from .movie_library import MovieDatabase, WatchmodeClient, load_api_key_from_oci
 from .service import (
     RefreshAlreadyRunningError,
     is_refresh_running,
