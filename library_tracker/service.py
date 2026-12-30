@@ -14,7 +14,6 @@ from .config import AppConfig
 from .database import GameDatabase
 from .models import RefreshStats, utc_now
 from .movie_library import (
-    MovieApiError,
     MovieDatabase,
     MovieOfTheNightClient,
     load_api_key_from_oci,
