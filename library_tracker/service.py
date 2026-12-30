@@ -224,6 +224,11 @@ def run_refresh(
                                                 include_providers=refresh_providers,
                                             )
                                             show.update(enriched)
+                                            if enriched.get("tmdbEnrichmentErrors"):
+                                                tmdb_errors.extend(
+                                                    f"{show.get('title')}: {message}"
+                                                    for message in enriched["tmdbEnrichmentErrors"]
+                                                )
                                         except Exception as tmdb_exc:
                                             tmdb_errors.append(f"{show.get('title')}: {tmdb_exc}")
                                             logger.warning(
