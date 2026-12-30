@@ -340,6 +340,7 @@ def create_app(
             {
                 "status": "ok",
                 "games": db.count_games(),
+                "last_refresh_at": db.get_last_refresh_at(),
                 "last_games_refresh_at": db.get_last_games_refresh_at(),
             }
         )
