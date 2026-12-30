@@ -13,12 +13,28 @@
   let pollTimer = null;
   let wasRunning = false;
 
-  if (timestamp && timestamp.dataset.iso) {
-    const date = new Date(timestamp.dataset.iso);
-    if (!Number.isNaN(date.getTime())) {
-      timestamp.textContent = date.toLocaleString();
-    }
+  function formatRefreshDate(iso) {
+    if (!iso) return "Never";
+    const date = new Date(iso);
+    if (Number.isNaN(date.getTime())) return iso;
+    const parts = new Intl.DateTimeFormat("en-GB", {
+      timeZone: "Europe/Bucharest",
+      day: "2-digit",
+      month: "short",
+      hour: "2-digit",
+      minute: "2-digit",
+      hourCycle: "h23"
+    }).formatToParts(date);
+    const part = (type) => parts.find((item) => item.type === type)?.value || "";
+    return `${part("day")} ${part("month")} ${part("hour")}:${part("minute")}`;
   }
+
+  if (timestamp) {
+    timestamp.textContent = formatRefreshDate(timestamp.dataset.iso);
+  }
+  document.querySelectorAll("[data-refresh-date]").forEach((element) => {
+    element.textContent = formatRefreshDate(element.dataset.iso);
+  });
 
   function setRefreshRunning(running) {
     const active = Boolean(running);

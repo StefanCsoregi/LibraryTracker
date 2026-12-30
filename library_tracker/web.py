@@ -632,7 +632,7 @@ def create_app(
             is_admin=session.get("is_admin", False),
             user_areas=session.get("areas", []),
             csrf_token=_ensure_csrf_token(),
-            last_refresh_at=stats["last_refresh_at"],
+            page_refresh_at=db.get_last_games_refresh_at(),
             last_refresh_status=stats["last_refresh_status"],
             unread_errors=stats["unread_errors"],
             total_library_games=stats["total_games"],
@@ -660,7 +660,7 @@ def create_app(
             is_admin=session.get("is_admin", False),
             user_areas=session.get("areas", []),
             csrf_token=_ensure_csrf_token(),
-            last_refresh_at=stats["last_refresh_at"],
+            page_refresh_at=db.get_last_movies_refresh_at(),
             last_refresh_status=stats["last_refresh_status"],
             unread_errors=stats["unread_errors"],
             active_nav="movies",
@@ -858,6 +858,7 @@ def create_app(
                 "total_pages": total_pages,
                 "sort": sort,
                 "last_refresh_at": db.get_last_refresh_at(),
+                "last_games_refresh_at": db.get_last_games_refresh_at(),
                 "unread_errors": db.count_unread_errors(),
             }
         )

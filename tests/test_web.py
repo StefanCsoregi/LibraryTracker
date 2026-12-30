@@ -342,6 +342,28 @@ class TestWebApp(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertNotIn(b'id="refresh-data-btn"', response.data)
 
+    def test_header_shows_list_specific_refresh_dates_only_on_list_pages(self) -> None:
+        self._login()
+        with GameDatabase(self.db_path) as db:
+            db.set_metadata("last_movies_refresh_at", "2026-12-30T10:15:00Z")
+            db.set_metadata("last_games_refresh_at", "2026-12-29T08:05:00Z")
+
+        movies_page = self.client.get("/")
+        self.assertIn(b"Movies refreshed:", movies_page.data)
+        self.assertIn(b'data-iso="2026-12-30T10:15:00Z"', movies_page.data)
+        self.assertNotIn(b"Games refreshed:", movies_page.data)
+
+        games_page = self.client.get("/library")
+        self.assertIn(b"Games refreshed:", games_page.data)
+        self.assertIn(b'data-iso="2026-12-29T08:05:00Z"', games_page.data)
+        self.assertNotIn(b"Movies refreshed:", games_page.data)
+
+        errors_page = self.client.get("/errors")
+        self.assertNotIn(b'class="refresh-chip"', errors_page.data)
+
+        admin_page = self.client.get("/admin")
+        self.assertNotIn(b'class="refresh-chip"', admin_page.data)
+
     def test_admin_refresh_settings_persist_and_are_admin_only(self) -> None:
         csrf = self._login()
         page = self.client.get("/admin")
@@ -419,7 +441,7 @@ class TestWebApp(unittest.TestCase):
         # Default actions: Liked, Neutral, No action (excludes Bought id=4 and Disliked id=5)
         self.assertEqual([g["fs_id"] for g in data["games"]], ["2", "1"])  # sorted discount_desc
         self.assertEqual(data["page_size"], 25)
-        self.assertIsNotNone(data["last_refresh_at"])
+        self.assertIn("last_games_refresh_at", data)
         self.assertEqual(data["unread_errors"], 2)
 
         sw2 = next(g for g in data["games"] if g["fs_id"] == "1")
