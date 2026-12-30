@@ -70,6 +70,16 @@
         .map(option => option && option.service && (option.service.name || option.service.id))
         .filter(Boolean))];
       services.textContent = names.length ? "Watch on: " + names.join(", ") : "Streaming options unavailable.";
+      const added = document.createElement("p");
+      added.className = "results-meta";
+      if (show.added_at) {
+        const addedDate = new Date(show.added_at);
+        added.textContent = "Added to library: " + (Number.isNaN(addedDate.getTime())
+          ? show.added_at
+          : addedDate.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }));
+      } else {
+        added.textContent = "Added to library: date unavailable";
+      }
       const overview = document.createElement("p");
       overview.textContent = show.overview || "No description available.";
       const actions = document.createElement("div");
@@ -86,7 +96,7 @@
         button.setAttribute("aria-pressed", current.has(action) ? "true" : "false");
         actions.append(button);
       }
-      body.append(title, meta, status, services, overview, actions);
+      body.append(title, meta, status, added, services, overview, actions);
       card.append(poster, body);
       list.append(card);
     }
