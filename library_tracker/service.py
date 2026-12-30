@@ -148,7 +148,8 @@ def run_refresh(
                         for country in movie_cfg.countries:
                             try:
                                 country_shows = movie_client.fetch_country_shows(
-                                    country, movie_cfg.providers
+                                    country, movie_cfg.providers,
+                                    include_details=database.get_watchmode_details_enabled(),
                                 )
                                 added_shows, updated_shows = movie_db.refresh_country(
                                     country, list(movie_cfg.providers), country_shows,
