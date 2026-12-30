@@ -124,7 +124,9 @@ CREATE TABLE IF NOT EXISTS refresh_runs (
     prices_not_found INTEGER NOT NULL DEFAULT 0,
     prices_errors INTEGER NOT NULL DEFAULT 0,
     duration_seconds REAL,
-    error_message TEXT
+    error_message TEXT,
+    movies_refreshed INTEGER NOT NULL DEFAULT 0,
+    games_refreshed INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE TABLE IF NOT EXISTS refresh_errors (
@@ -233,6 +235,14 @@ class GameDatabase:
                         if col_name == "lowest_price":
                             added_lowest_price = True
             self._conn.executescript(SCHEMA_SQL)
+            refresh_columns = {
+                row["name"] for row in self._conn.execute("PRAGMA table_info(refresh_runs)").fetchall()
+            }
+            for column in ("movies_refreshed", "games_refreshed"):
+                if column not in refresh_columns:
+                    self._conn.execute(
+                        f"ALTER TABLE refresh_runs ADD COLUMN {column} INTEGER NOT NULL DEFAULT 0"
+                    )
             if added_lowest_price:
                 self._conn.execute(
                     """
@@ -694,7 +704,9 @@ class GameDatabase:
                     prices_not_found = ?,
                     prices_errors = ?,
                     duration_seconds = ?,
-                    error_message = ?
+                    error_message = ?,
+                    movies_refreshed = ?,
+                    games_refreshed = ?
                 WHERE id = ?
                 """,
                 (
@@ -710,6 +722,8 @@ class GameDatabase:
                     stats.prices_errors,
                     stats.duration_seconds,
                     stats.error_message,
+                    int(stats.movies_refreshed),
+                    int(stats.games_refreshed),
                     stats.run_id,
                 ),
             )
@@ -860,6 +874,26 @@ class GameDatabase:
             "SELECT value FROM app_metadata WHERE key = ?", (key,)
         ).fetchone()
         return row["value"] if row else None
+
+    def get_refresh_settings(self) -> dict[str, bool]:
+        """Return persisted list refresh switches; absent settings default to enabled."""
+        return {
+            "movies": self.get_metadata("refresh_movies_enabled") != "0",
+            "games": self.get_metadata("refresh_games_enabled") != "0",
+        }
+
+    def set_refresh_settings(self, *, movies: bool, games: bool) -> None:
+        now_iso = format_utc_iso(utc_now())
+        assert now_iso is not None
+        with self._conn:
+            self._set_metadata_conn("refresh_movies_enabled", "1" if movies else "0", now_iso)
+            self._set_metadata_conn("refresh_games_enabled", "1" if games else "0", now_iso)
+
+    def get_last_movies_refresh_at(self) -> str | None:
+        return self.get_metadata("last_movies_refresh_at")
+
+    def get_last_games_refresh_at(self) -> str | None:
+        return self.get_metadata("last_games_refresh_at")
 
     def get_last_refresh_at(self) -> str | None:
         """Return the UTC ISO-8601 timestamp of the most recently completed refresh."""
