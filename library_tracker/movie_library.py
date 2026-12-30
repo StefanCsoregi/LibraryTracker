@@ -106,8 +106,11 @@ class MovieOfTheNightClient:
             shows = payload.get("shows")
             if not isinstance(shows, list):
                 raise MovieApiError("API response is missing the shows array.")
+            has_more = payload.get("hasMore")
+            if not isinstance(has_more, bool):
+                raise MovieApiError("API response is missing a boolean hasMore field.")
             yield shows
-            if payload.get("hasMore") is not True:
+            if has_more is False:
                 return
             next_cursor = payload.get("nextCursor")
             if not isinstance(next_cursor, str) or not next_cursor.strip():
