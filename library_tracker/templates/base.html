@@ -37,7 +37,7 @@
       <div class="header-right">
         {% if active_nav in ['movies', 'library'] %}
           <div class="refresh-chip" title="Last successful {% if active_nav == 'movies' %}Movies{% else %}Games{% endif %} refresh time (Europe/Bucharest)">
-            <span>{% if active_nav == 'movies' %}Movies{% else %}Games{% endif %} refreshed: <strong id="last-refresh-value" data-iso="{{ page_refresh_at or '' }}">{{ page_refresh_at or 'Never' }}</strong></span>
+            <span>Refreshed: <strong id="last-refresh-value" data-iso="{{ page_refresh_at or '' }}">{{ page_refresh_at or 'Never' }}</strong></span>
           </div>
         {% endif %}
         {% if is_admin %}
