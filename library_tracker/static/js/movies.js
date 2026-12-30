@@ -58,7 +58,26 @@
       const year = show.show_type === "series"
         ? (show.first_air_year || show.release_year || "")
         : (show.release_year || "");
-      meta.textContent = (show.show_type === "series" ? "Series" : "Movie") + (year ? " · " + year : "");
+      const endYear = show.show_type === "series" && show.last_air_year && show.last_air_year !== year
+        ? "–" + show.last_air_year : "";
+      const runtime = Number(show.runtime);
+      const details = [
+        show.show_type === "series" ? "Series" : "Movie",
+        year ? String(year) + endYear : "",
+        Number.isFinite(runtime) && runtime > 0 ? (show.show_type === "series" ? runtime + " min/episode" : runtime + " min") : ""
+      ].filter(Boolean);
+      meta.textContent = details.join(" · ");
+      const originalTitle = document.createElement("p");
+      originalTitle.className = "results-meta";
+      if (show.original_title && show.original_title !== show.title) {
+        originalTitle.textContent = "Original title: " + show.original_title;
+      }
+      const genres = document.createElement("p");
+      genres.className = "results-meta";
+      const genreNames = (Array.isArray(show.genres) ? show.genres : [])
+        .map(genre => typeof genre === "string" ? genre : genre && genre.name)
+        .filter(Boolean);
+      genres.textContent = genreNames.length ? "Genres: " + [...new Set(genreNames)].join(", ") : "";
       const status = document.createElement("span");
       status.className = "show-status" + (show.is_available ? "" : " off");
       status.textContent = show.is_available ? "Available" : "Unavailable";
@@ -96,7 +115,11 @@
         button.setAttribute("aria-pressed", current.has(action) ? "true" : "false");
         actions.append(button);
       }
-      body.append(title, meta, status, added, services, overview, actions);
+      body.append(title, meta);
+      if (originalTitle.textContent) body.append(originalTitle);
+      body.append(status, added, services);
+      if (genres.textContent) body.append(genres);
+      body.append(overview, actions);
       card.append(poster, body);
       list.append(card);
     }
