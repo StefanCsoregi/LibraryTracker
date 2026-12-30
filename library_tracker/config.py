@@ -119,7 +119,7 @@ class TmdbApiConfig:
     metadata_refresh_days: int = 30
     availability_refresh_hours: int = 24
     request_timeout_seconds: int = 30
-    request_delay_seconds: float = 0.05
+    request_delay_seconds: float = 0.1
     max_retries: int = 3
     retry_backoff_seconds: float = 1.0
 
@@ -360,7 +360,7 @@ def load_config(path: str | Path = "config.yaml") -> AppConfig:
         or raw_tmdb.get("access_token_secret_ocid")
     )
     tmdb_timeout = int(raw_tmdb.get("request_timeout_seconds", 30))
-    tmdb_delay = float(raw_tmdb.get("request_delay_seconds", 0.05))
+    tmdb_delay = float(raw_tmdb.get("request_delay_seconds", 0.1))
     tmdb_retries = int(raw_tmdb.get("max_retries", 3))
     tmdb_backoff = float(raw_tmdb.get("retry_backoff_seconds", 1.0))
     tmdb_metadata_days = int(raw_tmdb.get("metadata_refresh_days", 30))
