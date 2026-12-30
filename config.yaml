@@ -44,7 +44,7 @@ movie_of_the_night:
   enabled: true
   # The secret OCID can also be supplied as LIBRARY_TRACKER_MOVIE_API_SECRET_OCID.
   # Store the API key itself in OCI Vault as JSON: {"api_key": "YOUR_API_KEY"}.
-  api_key_secret_ocid: null
+  api_key_secret_ocid: "ocid1.vaultsecret.oc1.eu-frankfurt-1.amaaaaaaa6zg52qa4xszkw7vt6crtpoxmv7kkndojt7c33gvixjealizejdq"
   base_url: "https://api.movieofthenight.com/v4"
   countries: ["ro"]
   catalogs: ["netflix", "prime", "hbo", "disney", "rakutentv"]
