@@ -709,11 +709,24 @@ def create_app(
         shows = []
         for row in rows:
             item = dict(row)
-            for key in ("genres_json", "image_set_json", "streaming_options_json", "actions_json"):
+            json_fields = (
+                "genres_json", "image_set_json", "streaming_options_json", "actions_json",
+                "spoken_languages_json", "episode_runtime_json", "posters_json",
+                "videos_json", "age_ratings_json", "seasons_json",
+                "tmdb_provider_categories_json",
+            )
+            for key in json_fields:
                 try:
-                    item[key.removesuffix("_json")] = json.loads(item.pop(key) or ("[]" if key == "genres_json" else "{}"))
+                    default = "[]" if key in {
+                        "genres_json", "spoken_languages_json", "episode_runtime_json",
+                        "posters_json", "videos_json", "age_ratings_json", "seasons_json",
+                    } else "{}"
+                    item[key.removesuffix("_json")] = json.loads(item.pop(key) or default)
                 except (TypeError, ValueError):
-                    item[key.removesuffix("_json")] = [] if key == "genres_json" else {}
+                    item[key.removesuffix("_json")] = [] if key.endswith("_json") and key in {
+                        "genres_json", "spoken_languages_json", "episode_runtime_json",
+                        "posters_json", "videos_json", "age_ratings_json", "seasons_json",
+                    } else {}
             shows.append(item)
         return jsonify({
             "shows": shows,
