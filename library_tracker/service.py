@@ -76,10 +76,11 @@ def run_refresh(
         owns_db = db is None
         owns_client = client is None
         database = db or GameDatabase(config.database.path)
+        refresh_settings = database.get_refresh_settings()
         try:
             backup_path = database.create_backup()
             logger.info("Created refresh database backup: %s", backup_path)
-            api_client = client or StoreClient(config.api)
+            api_client = (client or StoreClient(config.api)) if refresh_settings["games"] else client
         except Exception:
             if owns_db:
                 database.close()
@@ -91,7 +92,7 @@ def run_refresh(
                 trigger_type=trigger_type, started_at=utc_now()
             )
         except Exception:
-            if owns_client:
+            if owns_client and api_client is not None:
                 api_client.close()
             if owns_db:
                 database.close()
@@ -115,7 +116,8 @@ def run_refresh(
             # Step 0: Refresh Movie of the Night before the Nintendo catalogue.
             # Each country is reconciled only after every cursor page has completed.
             movie_cfg = config.movie_api
-            if movie_cfg.enabled:
+            movie_refresh_success = bool(movie_cfg.countries)
+            if refresh_settings["movies"] and movie_cfg.enabled:
                 if not movie_cfg.api_key_secret_ocid:
                     msg = (
                         "Movie of the Night refresh skipped: configure "
@@ -155,6 +157,7 @@ def run_refresh(
                                 )
                             except Exception as exc:
                                 msg = f"Movie of the Night refresh failed for country {country}: {exc}"
+                                movie_refresh_success = False
                                 errors.append(msg)
                                 database.record_refresh_error(
                                     run_id=stats.run_id,
@@ -165,6 +168,7 @@ def run_refresh(
                                 logger.exception(msg)
                     except Exception as exc:
                         msg = f"Movie of the Night API initialization failed: {exc}"
+                        movie_refresh_success = False
                         errors.append(msg)
                         database.record_refresh_error(
                             run_id=stats.run_id, stage="movie_of_the_night",
@@ -175,96 +179,103 @@ def run_refresh(
                         if movie_client is not None:
                             movie_client.close()
                         movie_db.close()
+                if movie_refresh_success:
+                    completed_at = utc_now().isoformat().replace("+00:00", "Z")
+                    database.set_metadata("last_movies_refresh_at", completed_at)
+                    stats.movies_refreshed = True
 
-            # Step 1: Paginate through Nintendo search endpoint and upsert page by page (low memory usage)
-            for total_found, page_start, games_page in api_client.iter_game_pages(
-                max_games=max_games
-            ):
-                stats.total_found = total_found
-                stats.games_fetched += len(games_page)
-                added, updated = database.upsert_games(games_page)
-                stats.games_added += added
-                stats.games_updated += updated
-
-                for game in games_page:
-                    catalog_fs_ids.add(game.fs_id)
-                    if game.eshop_removed is not True:
-                        available_fs_ids.add(game.fs_id)
-                    if game.nsuid and game.nsuid not in seen_nsuids:
-                        seen_nsuids.add(game.nsuid)
-                        fetched_nsuids.append(game.nsuid)
-
-                logger.info(
-                    "Fetched page start=%d (%d games); progress=%d/%d (added=%d, updated=%d)",
-                    page_start,
-                    len(games_page),
-                    stats.games_fetched,
-                    total_found,
-                    stats.games_added,
-                    stats.games_updated,
-                )
-
-            if (
-                max_games is None
-                and stats.total_found > 0
-                and len(catalog_fs_ids) == stats.total_found
-            ):
-                changed = database.reconcile_catalog_availability(available_fs_ids)
-                if changed:
+            if refresh_settings["games"]:
+                    # Step 1: Paginate through Nintendo search endpoint and upsert page by page (low memory usage)
+                for total_found, page_start, games_page in api_client.iter_game_pages(
+                    max_games=max_games
+                ):
+                    stats.total_found = total_found
+                    stats.games_fetched += len(games_page)
+                    added, updated = database.upsert_games(games_page)
+                    stats.games_added += added
+                    stats.games_updated += updated
+    
+                    for game in games_page:
+                        catalog_fs_ids.add(game.fs_id)
+                        if game.eshop_removed is not True:
+                            available_fs_ids.add(game.fs_id)
+                        if game.nsuid and game.nsuid not in seen_nsuids:
+                            seen_nsuids.add(game.nsuid)
+                            fetched_nsuids.append(game.nsuid)
+    
                     logger.info(
-                        "Marked %d catalog game(s) unavailable", changed
+                        "Fetched page start=%d (%d games); progress=%d/%d (added=%d, updated=%d)",
+                        page_start,
+                        len(games_page),
+                        stats.games_fetched,
+                        total_found,
+                        stats.games_added,
+                        stats.games_updated,
                     )
-
-            # Clear any stale active discounts whose end_datetime has already passed
-            expired_count = database.expire_stale_discounts()
-            if expired_count:
-                logger.info("Expired %d stale active discount(s)", expired_count)
-
-            # Step 2: Fetch prices in EUR in batches from api.ec.nintendo.com/v1/price
-            if not skip_prices and fetched_nsuids:
-                stats.prices_requested = len(fetched_nsuids)
-                batch_size = config.api.price_batch_size
-                total_batches = (len(fetched_nsuids) + batch_size - 1) // batch_size
-
-                for batch_idx in range(0, len(fetched_nsuids), batch_size):
-                    batch = fetched_nsuids[batch_idx : batch_idx + batch_size]
-                    batch_num = (batch_idx // batch_size) + 1
-                    try:
-                        prices = api_client.fetch_prices_batch(batch)
-                        updated_rows, not_found = database.update_prices(
-                            prices,
-                            queried_nsuids=batch,
-                            country=config.api.price_country,
-                        )
-                        stats.prices_updated += updated_rows
-                        stats.prices_not_found += not_found
-                    except StoreApiError as exc:
-                        stats.prices_errors += 1
-                        msg = f"Price batch {batch_num}/{total_batches} failed: {exc}"
-                        errors.append(msg)
-                        database.record_refresh_error(
-                            run_id=stats.run_id,
-                            stage="pricing",
-                            message=msg,
-                            details=f"NSUIDs: {','.join(batch[:10])}{'...' if len(batch) > 10 else ''}",
-                        )
-                        logger.error(msg)
-
-                    if batch_num % 25 == 0 or batch_num == total_batches:
+    
+                if (
+                    max_games is None
+                    and stats.total_found > 0
+                    and len(catalog_fs_ids) == stats.total_found
+                ):
+                    changed = database.reconcile_catalog_availability(available_fs_ids)
+                    if changed:
                         logger.info(
-                            "Price batch %d/%d complete (updated=%d, not_found=%d, errors=%d)",
-                            batch_num,
-                            total_batches,
-                            stats.prices_updated,
-                            stats.prices_not_found,
-                            stats.prices_errors,
+                            "Marked %d catalog game(s) unavailable", changed
                         )
-
-                    if (
-                        batch_num < total_batches
-                        and config.api.request_delay_seconds > 0
-                    ):
-                        time.sleep(config.api.request_delay_seconds)
+    
+                # Clear any stale active discounts whose end_datetime has already passed
+                expired_count = database.expire_stale_discounts()
+                if expired_count:
+                    logger.info("Expired %d stale active discount(s)", expired_count)
+    
+                # Step 2: Fetch prices in EUR in batches from api.ec.nintendo.com/v1/price
+                if not skip_prices and fetched_nsuids:
+                    stats.prices_requested = len(fetched_nsuids)
+                    batch_size = config.api.price_batch_size
+                    total_batches = (len(fetched_nsuids) + batch_size - 1) // batch_size
+    
+                    for batch_idx in range(0, len(fetched_nsuids), batch_size):
+                        batch = fetched_nsuids[batch_idx : batch_idx + batch_size]
+                        batch_num = (batch_idx // batch_size) + 1
+                        try:
+                            prices = api_client.fetch_prices_batch(batch)
+                            updated_rows, not_found = database.update_prices(
+                                prices,
+                                queried_nsuids=batch,
+                                country=config.api.price_country,
+                            )
+                            stats.prices_updated += updated_rows
+                            stats.prices_not_found += not_found
+                        except StoreApiError as exc:
+                            stats.prices_errors += 1
+                            msg = f"Price batch {batch_num}/{total_batches} failed: {exc}"
+                            errors.append(msg)
+                            database.record_refresh_error(
+                                run_id=stats.run_id,
+                                stage="pricing",
+                                message=msg,
+                                details=f"NSUIDs: {','.join(batch[:10])}{'...' if len(batch) > 10 else ''}",
+                            )
+                            logger.error(msg)
+    
+                        if batch_num % 25 == 0 or batch_num == total_batches:
+                            logger.info(
+                                "Price batch %d/%d complete (updated=%d, not_found=%d, errors=%d)",
+                                batch_num,
+                                total_batches,
+                                stats.prices_updated,
+                                stats.prices_not_found,
+                                stats.prices_errors,
+                            )
+    
+                        if (
+                            batch_num < total_batches
+                            and config.api.request_delay_seconds > 0
+                        ):
+                            time.sleep(config.api.request_delay_seconds)
+    
+                stats.games_refreshed = True
 
             stats.status = "partial" if errors else "success"
             if errors:
@@ -294,7 +305,7 @@ def run_refresh(
                 stats.prices_updated,
                 stats.prices_errors,
             )
-            if owns_client:
+            if owns_client and api_client is not None:
                 api_client.close()
             if owns_db:
                 database.close()
