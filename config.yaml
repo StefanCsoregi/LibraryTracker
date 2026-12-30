@@ -50,6 +50,18 @@ watchmode:
   request_delay_seconds: 0.2
   max_retries: 3
   retry_backoff_seconds: 2.0
+tmdb:
+  # Optional TMDB enrichment. Create an OCI Vault secret containing your TMDB API Read Access Token.
+  # Set enabled to true and configure access_token_secret_ocid (or the environment variable below).
+  enabled: false
+  access_token_secret_ocid: null
+  base_url: "https://api.themoviedb.org/3"
+  language: "en-US"
+  request_timeout_seconds: 30
+  request_delay_seconds: 0.1
+  max_retries: 3
+  retry_backoff_seconds: 1.0
+
 database:
   # Relative paths are resolved relative to the directory containing this config file.
   # Retained for compatibility with existing catalog databases.

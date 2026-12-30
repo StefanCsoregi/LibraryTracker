@@ -370,6 +370,8 @@ class TestWebApp(unittest.TestCase):
         self.assertEqual(page.status_code, 200)
         self.assertIn(b'id="refresh-movies-toggle" checked', page.data)
         self.assertIn(b'id="refresh-games-toggle" checked', page.data)
+        self.assertNotIn(b"watchmode-details-toggle", page.data)
+        self.assertNotIn(b"watchmode-sources-toggle", page.data)
         self.assertEqual(page.data.count(b'<header class="site-header">'), 1)
 
         response = self.client.post(
@@ -378,7 +380,7 @@ class TestWebApp(unittest.TestCase):
             headers={"X-CSRF-Token": csrf},
         )
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.get_json()["settings"], {"movies": False, "games": True})
+        self.assertEqual(response.get_json(), {"settings": {"movies": False, "games": True}})
         with GameDatabase(self.db_path) as db:
             self.assertEqual(db.get_refresh_settings(), {"movies": False, "games": True})
 

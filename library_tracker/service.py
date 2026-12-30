@@ -18,8 +18,48 @@ from .movie_library import (
     WatchmodeClient,
     load_api_key_from_oci,
 )
+from .tmdb import TMDBClient, load_tmdb_access_token_from_oci
 
 logger = logging.getLogger(__name__)
+
+
+def _enrich_country_shows_with_tmdb(
+    tmdb_client: TMDBClient,
+    movie_db: MovieDatabase,
+    country: str,
+    shows: list[dict],
+) -> list[str]:
+    """Fetch full metadata for newly added shows and availability for every show."""
+    cached = movie_db.get_tmdb_identifiers([str(show["id"]) for show in shows])
+    errors: list[str] = []
+    for show in shows:
+        show_id = str(show["id"])
+        state = cached.get(show_id)
+        is_new_title = state is None
+        if state:
+            if not show.get("tmdbId") and state.get("tmdb_id"):
+                show["tmdbId"] = state["tmdb_id"]
+            if not show.get("imdbId") and state.get("imdb_id"):
+                show["imdbId"] = state["imdb_id"]
+        try:
+            enriched = tmdb_client.enrich_show(
+                show,
+                country=country,
+                include_metadata=is_new_title,
+                include_providers=True,
+            )
+            show.update(enriched)
+            if enriched.get("tmdbEnrichmentErrors"):
+                errors.extend(
+                    f"{show.get('title')}: {message}"
+                    for message in enriched["tmdbEnrichmentErrors"]
+                )
+        except Exception as exc:
+            errors.append(f"{show.get('title')}: {exc}")
+            logger.warning("TMDB enrichment failed for %s (%s): %s", show.get("title"), show_id, exc)
+        if tmdb_client.request_delay:
+            time.sleep(tmdb_client.request_delay)
+    return errors
 
 
 class RefreshAlreadyRunningError(RuntimeError):
@@ -135,6 +175,7 @@ def run_refresh(
                 else:
                     movie_db = MovieDatabase(config.database.path)
                     movie_client = None
+                    tmdb_client = None
                     try:
                         api_key = load_api_key_from_oci(movie_cfg.api_key_secret_ocid)
                         movie_client = WatchmodeClient(
@@ -145,11 +186,55 @@ def run_refresh(
                             retry_backoff=movie_cfg.retry_backoff_seconds,
                             request_delay=movie_cfg.request_delay_seconds,
                         )
+                        tmdb_cfg = config.tmdb
+                        if tmdb_cfg.enabled:
+                            try:
+                                if not tmdb_cfg.access_token_secret_ocid:
+                                    raise ValueError(
+                                        "TMDB enrichment is enabled but no API Read Access Token secret is configured. "
+                                        "Set tmdb.access_token_secret_ocid or "
+                                        "LIBRARY_TRACKER_TMDB_API_READ_ACCESS_TOKEN_SECRET_OCID."
+                                    )
+                                token = load_tmdb_access_token_from_oci(tmdb_cfg.access_token_secret_ocid)
+                                tmdb_client = TMDBClient(
+                                    token,
+                                    base_url=tmdb_cfg.base_url,
+                                    language=tmdb_cfg.language,
+                                    timeout=tmdb_cfg.request_timeout_seconds,
+                                    max_retries=tmdb_cfg.max_retries,
+                                    retry_backoff=tmdb_cfg.retry_backoff_seconds,
+                                    request_delay=tmdb_cfg.request_delay_seconds,
+                                )
+                            except Exception as tmdb_init_exc:
+                                msg = f"TMDB enrichment initialization failed; Watchmode refresh will continue: {tmdb_init_exc}"
+                                errors.append(msg)
+                                database.record_refresh_error(
+                                    run_id=stats.run_id, stage="tmdb",
+                                    message=msg, details="TMDB enrichment was skipped; Watchmode refresh will continue.",
+                                )
+                                logger.exception(msg)
                         for country in movie_cfg.countries:
                             try:
                                 country_shows = movie_client.fetch_country_shows(
-                                    country, movie_cfg.providers
+                                    country, movie_cfg.providers,
                                 )
+                                if tmdb_client is not None:
+                                    tmdb_errors = _enrich_country_shows_with_tmdb(
+                                        tmdb_client, movie_db, country, country_shows
+                                    )
+                                    if tmdb_errors:
+                                        sample = "; ".join(tmdb_errors[:5])
+                                        msg = (
+                                            f"TMDB enrichment failed for {len(tmdb_errors)} title(s) "
+                                            f"in {country.upper()}; existing metadata was preserved. "
+                                            f"Examples: {sample}"
+                                        )
+                                        errors.append(msg)
+                                        database.record_refresh_error(
+                                            run_id=stats.run_id, stage=f"tmdb:{country}",
+                                            message=msg,
+                                            details="TMDB enrichment failures do not block the Watchmode catalogue snapshot.",
+                                        )
                                 added_shows, updated_shows = movie_db.refresh_country(
                                     country, list(movie_cfg.providers), country_shows,
                                     clear_legacy_library_once=True,
@@ -181,6 +266,8 @@ def run_refresh(
                     finally:
                         if movie_client is not None:
                             movie_client.close()
+                        if tmdb_client is not None:
+                            tmdb_client.close()
                         movie_db.close()
                 if movie_refresh_success:
                     completed_at = utc_now().isoformat().replace("+00:00", "Z")

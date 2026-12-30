@@ -211,9 +211,15 @@ class WatchmodeClient:
             page += 1
 
     def fetch_country_shows(
-        self, country: str, providers: Iterable[str]
+        self,
+        country: str,
+        providers: Iterable[str],
     ) -> list[dict[str, Any]]:
-        """Fetch all titles and full details/sources for one country and provider set."""
+        """Fetch the Romanian Watchmode catalogue using List Titles only.
+
+        Per-title details and source lookups are deliberately not used. TMDB
+        enriches new library entries and refreshes provider availability.
+        """
         source_ids, matched_providers = self._resolve_provider_ids(country, providers)
         title_records: dict[int, dict[str, Any]] = {}
         for page in self.iter_country_title_pages(country, source_ids):
@@ -223,77 +229,34 @@ class WatchmodeClient:
                 title_records[int(item["id"])] = item
 
         shows: list[dict[str, Any]] = []
-        selected_ids = set(source_ids)
-        for index, (title_id, listed_title) in enumerate(title_records.items()):
-            details = self._get_json(
-                f"/title/{title_id}/details/",
-                {"append_to_response": "sources", "regions": country.upper()},
-            )
-            if not isinstance(details, dict) or not isinstance(details.get("title"), str):
-                raise MovieApiError(f"Watchmode returned incomplete details for title {title_id}.")
-            source_rows = details.get("sources")
-            if not isinstance(source_rows, list):
-                raise MovieApiError(f"Watchmode details for title {title_id} are missing appended sources.")
-
-            options: list[dict[str, Any]] = []
-            for source in source_rows:
-                if not isinstance(source, dict):
-                    continue
-                source_id = source.get("source_id")
-                source_region = source.get("region")
-                if source_id not in selected_ids:
-                    continue
-                if source_region and str(source_region).upper() != country.upper():
-                    continue
-                options.append({
-                    "service": {
-                        "id": str(source_id),
-                        "name": str(source.get("name") or source_id),
-                    },
-                    "type": source.get("type"),
-                    "link": source.get("web_url"),
-                })
-            if not options:
-                raise MovieApiError(
-                    f"Watchmode title {title_id} was listed for the selected providers in {country.upper()} "
-                    "but its details response contained no matching regional sources."
-                )
-
-            title_type = str(details.get("type") or listed_title.get("type") or "")
+        for title_id, listed_title in title_records.items():
+            title_type = str(listed_title.get("type") or "")
             show_type = "movie" if title_type in {"movie", "tv_movie", "short_film"} else "series"
-            poster = details.get("posterLarge") or details.get("posterMedium") or details.get("poster")
+            poster = listed_title.get("poster")
             image_set = {
                 "verticalPoster": poster,
-                "horizontalPoster": details.get("backdrop"),
+                "horizontalPoster": listed_title.get("backdrop"),
             }
-            genres = details.get("genre_names") or []
+            genres = listed_title.get("genre_names") or []
             if not isinstance(genres, list):
                 genres = []
-            normalized = {
+            shows.append({
                 "id": f"watchmode:{title_id}",
                 "showType": show_type,
-                "title": details["title"],
-                "originalTitle": details.get("original_title"),
-                "overview": details.get("plot_overview"),
-                "releaseYear": details.get("year") or listed_title.get("year"),
-                "firstAirYear": details.get("year") or listed_title.get("year"),
-                "lastAirYear": details.get("end_year"),
-                "runtime": details.get("runtime_minutes"),
+                "title": listed_title.get("title") or f"Watchmode {title_id}",
+                "releaseYear": listed_title.get("year"),
+                "firstAirYear": listed_title.get("year"),
+                "lastAirYear": listed_title.get("end_year"),
                 "genres": genres,
                 "imageSet": image_set,
-                "streamingOptions": {country.lower(): options},
+                "streamingOptions": {},
                 "watchmodeType": title_type,
                 "watchmodeId": title_id,
-                "imdbId": details.get("imdb_id"),
-                "tmdbId": details.get("tmdb_id"),
+                "imdbId": listed_title.get("imdb_id"),
+                "tmdbId": listed_title.get("tmdb_id"),
                 "matchedProviders": matched_providers,
-                "watchmodeDetails": details,
-            }
-            shows.append(normalized)
-            if index < len(title_records) - 1 and self.request_delay:
-                time.sleep(self.request_delay)
+            })
         return shows
-
 
 # Backwards-compatible import name for any external scripts using the previous class.
 MovieOfTheNightClient = WatchmodeClient
@@ -330,6 +293,25 @@ class MovieDatabase:
                     image_set_json TEXT NOT NULL DEFAULT '{}',
                     streaming_options_json TEXT NOT NULL DEFAULT '{}',
                     raw_json TEXT NOT NULL DEFAULT '{}',
+                    tmdb_id INTEGER,
+                    imdb_id TEXT,
+                    release_date TEXT,
+                    first_air_date TEXT,
+                    last_air_date TEXT,
+                    status TEXT,
+                    original_language TEXT,
+                    spoken_languages_json TEXT,
+                    vote_average REAL,
+                    vote_count INTEGER,
+                    episode_runtime_json TEXT,
+                    posters_json TEXT,
+                    videos_json TEXT,
+                    age_ratings_json TEXT,
+                    seasons_json TEXT,
+                    tmdb_metadata_checked_at TEXT,
+                    tmdb_provider_link TEXT,
+                    tmdb_provider_categories_json TEXT,
+                    tmdb_provider_availability_checked_at TEXT,
                     added_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
                     updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
                 );
@@ -375,6 +357,33 @@ class MovieDatabase:
                 CREATE INDEX IF NOT EXISTS idx_library_actions_global
                     ON library_item_actions(item_type, action, is_active);
             """)
+            # Additive migrations keep existing SQLite databases intact.
+            existing_columns = {
+                row["name"] for row in self.conn.execute("PRAGMA table_info(shows)").fetchall()
+            }
+            for column, definition in {
+                "tmdb_id": "INTEGER",
+                "imdb_id": "TEXT",
+                "release_date": "TEXT",
+                "first_air_date": "TEXT",
+                "last_air_date": "TEXT",
+                "status": "TEXT",
+                "original_language": "TEXT",
+                "spoken_languages_json": "TEXT",
+                "vote_average": "REAL",
+                "vote_count": "INTEGER",
+                "episode_runtime_json": "TEXT",
+                "posters_json": "TEXT",
+                "videos_json": "TEXT",
+                "age_ratings_json": "TEXT",
+                "seasons_json": "TEXT",
+                "tmdb_metadata_checked_at": "TEXT",
+                "tmdb_provider_link": "TEXT",
+                "tmdb_provider_categories_json": "TEXT",
+                "tmdb_provider_availability_checked_at": "TEXT",
+            }.items():
+                if column not in existing_columns:
+                    self.conn.execute(f"ALTER TABLE shows ADD COLUMN {column} {definition}")
 
     def refresh_country(
         self, country: str, catalogs: list[str], shows: list[dict[str, Any]],
@@ -412,23 +421,73 @@ class MovieDatabase:
                 added += int(exists is None)
                 updated += int(exists is not None)
                 image_set = item.get("imageSet") or {}
+                if not any(value for value in image_set.values() if value):
+                    image_set = {}
                 streaming = item.get("streamingOptions") or {}
                 genres = item.get("genres") or []
+                provider_availability_fetched = bool(item.get("providerAvailabilityFetched"))
+                if not provider_availability_fetched:
+                    provider_availability_fetched = any(
+                        isinstance(options, list) and options
+                        for options in streaming.values()
+                    )
                 self.conn.execute("""
                     INSERT INTO shows (
                         show_id, show_type, title, original_title, overview,
                         release_year, first_air_year, last_air_year, runtime,
                         genres_json, image_set_json, streaming_options_json,
-                        raw_json, added_at, updated_at
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        raw_json, tmdb_id, imdb_id, release_date, first_air_date,
+                        last_air_date, status, original_language, spoken_languages_json,
+                        vote_average, vote_count, episode_runtime_json, posters_json,
+                        videos_json, age_ratings_json, seasons_json,
+                        tmdb_metadata_checked_at, tmdb_provider_link,
+                        tmdb_provider_categories_json, tmdb_provider_availability_checked_at,
+                        added_at, updated_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     ON CONFLICT(show_id) DO UPDATE SET
-                        show_type=excluded.show_type, title=excluded.title,
-                        original_title=excluded.original_title, overview=excluded.overview,
-                        release_year=excluded.release_year, first_air_year=excluded.first_air_year,
-                        last_air_year=excluded.last_air_year, runtime=excluded.runtime,
-                        genres_json=excluded.genres_json, image_set_json=excluded.image_set_json,
-                        streaming_options_json=excluded.streaming_options_json,
-                        raw_json=excluded.raw_json, updated_at=excluded.updated_at
+                        show_type=excluded.show_type,
+                        title=CASE WHEN excluded.tmdb_metadata_checked_at IS NOT NULL OR shows.tmdb_metadata_checked_at IS NULL
+                                   THEN excluded.title ELSE shows.title END,
+                        original_title=CASE WHEN excluded.tmdb_metadata_checked_at IS NOT NULL OR shows.tmdb_metadata_checked_at IS NULL
+                                            THEN COALESCE(excluded.original_title, shows.original_title) ELSE shows.original_title END,
+                        overview=CASE WHEN excluded.tmdb_metadata_checked_at IS NOT NULL OR shows.tmdb_metadata_checked_at IS NULL
+                                      THEN COALESCE(excluded.overview, shows.overview) ELSE shows.overview END,
+                        release_year=CASE WHEN excluded.tmdb_metadata_checked_at IS NOT NULL OR shows.tmdb_metadata_checked_at IS NULL
+                                          THEN COALESCE(excluded.release_year, shows.release_year) ELSE shows.release_year END,
+                        first_air_year=CASE WHEN excluded.tmdb_metadata_checked_at IS NOT NULL OR shows.tmdb_metadata_checked_at IS NULL
+                                            THEN COALESCE(excluded.first_air_year, shows.first_air_year) ELSE shows.first_air_year END,
+                        last_air_year=CASE WHEN excluded.tmdb_metadata_checked_at IS NOT NULL OR shows.tmdb_metadata_checked_at IS NULL
+                                           THEN COALESCE(excluded.last_air_year, shows.last_air_year) ELSE shows.last_air_year END,
+                        runtime=CASE WHEN excluded.tmdb_metadata_checked_at IS NOT NULL OR shows.tmdb_metadata_checked_at IS NULL
+                                     THEN COALESCE(excluded.runtime, shows.runtime) ELSE shows.runtime END,
+                        genres_json=CASE WHEN (excluded.tmdb_metadata_checked_at IS NOT NULL OR shows.tmdb_metadata_checked_at IS NULL)
+                                              AND excluded.genres_json != '[]'
+                                         THEN excluded.genres_json ELSE shows.genres_json END,
+                        image_set_json=CASE WHEN (excluded.tmdb_metadata_checked_at IS NOT NULL OR shows.tmdb_metadata_checked_at IS NULL)
+                                                 AND excluded.image_set_json != '{}'
+                                            THEN excluded.image_set_json ELSE shows.image_set_json END,
+                        streaming_options_json=CASE WHEN ? THEN excluded.streaming_options_json ELSE shows.streaming_options_json END,
+                        raw_json=excluded.raw_json,
+                        tmdb_id=COALESCE(excluded.tmdb_id, shows.tmdb_id),
+                        imdb_id=COALESCE(excluded.imdb_id, shows.imdb_id),
+                        release_date=COALESCE(excluded.release_date, shows.release_date),
+                        first_air_date=COALESCE(excluded.first_air_date, shows.first_air_date),
+                        last_air_date=COALESCE(excluded.last_air_date, shows.last_air_date),
+                        status=COALESCE(excluded.status, shows.status),
+                        original_language=COALESCE(excluded.original_language, shows.original_language),
+                        spoken_languages_json=COALESCE(excluded.spoken_languages_json, shows.spoken_languages_json),
+                        vote_average=COALESCE(excluded.vote_average, shows.vote_average),
+                        vote_count=COALESCE(excluded.vote_count, shows.vote_count),
+                        episode_runtime_json=COALESCE(excluded.episode_runtime_json, shows.episode_runtime_json),
+                        posters_json=COALESCE(excluded.posters_json, shows.posters_json),
+                        videos_json=COALESCE(excluded.videos_json, shows.videos_json),
+                        age_ratings_json=COALESCE(excluded.age_ratings_json, shows.age_ratings_json),
+                        seasons_json=COALESCE(excluded.seasons_json, shows.seasons_json),
+                        tmdb_metadata_checked_at=COALESCE(excluded.tmdb_metadata_checked_at, shows.tmdb_metadata_checked_at),
+                        tmdb_provider_link=CASE WHEN ? THEN excluded.tmdb_provider_link ELSE shows.tmdb_provider_link END,
+                        tmdb_provider_categories_json=CASE WHEN ? THEN excluded.tmdb_provider_categories_json ELSE shows.tmdb_provider_categories_json END,
+                        tmdb_provider_availability_checked_at=COALESCE(excluded.tmdb_provider_availability_checked_at, shows.tmdb_provider_availability_checked_at),
+                        updated_at=excluded.updated_at
                 """, (
                     show_id, item["showType"], item["title"], item.get("originalTitle"),
                     item.get("overview"), item.get("releaseYear"), item.get("firstAirYear"),
@@ -436,7 +495,22 @@ class MovieDatabase:
                     json.dumps(genres, ensure_ascii=False),
                     json.dumps(image_set, ensure_ascii=False),
                     json.dumps(streaming, ensure_ascii=False),
-                    json.dumps(item, ensure_ascii=False), now, now,
+                    json.dumps(item, ensure_ascii=False),
+                    item.get("tmdbId"), item.get("imdbId"), item.get("releaseDate"),
+                    item.get("firstAirDate"), item.get("lastAirDate"), item.get("status"),
+                    item.get("originalLanguage"),
+                    json.dumps(item["spokenLanguages"], ensure_ascii=False) if "spokenLanguages" in item else None,
+                    item.get("voteAverage"), item.get("voteCount"),
+                    json.dumps(item["episodeRuntime"], ensure_ascii=False) if "episodeRuntime" in item else None,
+                    json.dumps(item["posters"], ensure_ascii=False) if "posters" in item else None,
+                    json.dumps(item["videos"], ensure_ascii=False) if "videos" in item else None,
+                    json.dumps(item["ageRatings"], ensure_ascii=False) if "ageRatings" in item else None,
+                    json.dumps(item["seasons"], ensure_ascii=False) if "seasons" in item else None,
+                    item.get("tmdbMetadataCheckedAt"), item.get("tmdbProviderLink"),
+                    json.dumps(item["tmdbProviderCategories"], ensure_ascii=False) if "tmdbProviderCategories" in item else None,
+                    item.get("tmdbProviderAvailabilityCheckedAt"), now, now,
+                    int(provider_availability_fetched), int(provider_availability_fetched),
+                    int(provider_availability_fetched),
                 ))
             # Only this country is reconciled, and only after all pages completed.
             self.conn.execute(
@@ -452,6 +526,22 @@ class MovieDatabase:
                         checked_at=excluded.checked_at
                 """, (show_id, country, json.dumps(catalogs), now))
         return added, updated
+
+    def get_tmdb_identifiers(self, show_ids: list[str]) -> dict[str, dict[str, Any]]:
+        """Return locally stored TMDB and IMDb IDs for a set of shows."""
+        result: dict[str, dict[str, Any]] = {}
+        for offset in range(0, len(show_ids), 500):
+            batch = show_ids[offset:offset + 500]
+            if not batch:
+                continue
+            placeholders = ",".join("?" for _ in batch)
+            rows = self.conn.execute(
+                f"SELECT show_id, tmdb_id, imdb_id FROM shows WHERE show_id IN ({placeholders})",
+                batch,
+            ).fetchall()
+            for row in rows:
+                result[row["show_id"]] = dict(row)
+        return result
 
     def search_shows(
         self, *, query: str = "", show_type: str = "", country: str = "ro",
