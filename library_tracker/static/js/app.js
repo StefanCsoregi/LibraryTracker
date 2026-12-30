@@ -158,16 +158,15 @@
     if (!iso) return 'Never';
     const dt = new Date(iso);
     if (Number.isNaN(dt.getTime())) return iso;
-    const parts = new Intl.DateTimeFormat('en-GB', {
-      timeZone: 'Europe/Bucharest',
-      day: '2-digit',
+    return dt.toLocaleString('ro-RO', {
+      year: 'numeric',
       month: 'short',
+      day: '2-digit',
       hour: '2-digit',
       minute: '2-digit',
-      hourCycle: 'h23',
-    }).formatToParts(dt);
-    const part = (type) => parts.find((item) => item.type === type)?.value || '';
-    return `${part('day')} ${part('month')} ${part('hour')}:${part('minute')}`;
+      timeZone: 'Europe/Bucharest',
+      timeZoneName: 'short',
+    });
   }
 
   function formatShortDate(iso) {
