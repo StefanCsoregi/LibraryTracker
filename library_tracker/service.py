@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from contextlib import contextmanager
-from datetime import datetime, timedelta, timezone
 import fcntl
 import logging
 from pathlib import Path
@@ -24,17 +23,43 @@ from .tmdb import TMDBClient, load_tmdb_access_token_from_oci
 logger = logging.getLogger(__name__)
 
 
-def _timestamp_is_stale(value: str | None, *, max_age: timedelta) -> bool:
-    """Return true when a stored UTC timestamp is missing or older than max_age."""
-    if not value:
-        return True
-    try:
-        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
-        if parsed.tzinfo is None:
-            parsed = parsed.replace(tzinfo=timezone.utc)
-        return datetime.now(timezone.utc) - parsed.astimezone(timezone.utc) >= max_age
-    except (TypeError, ValueError):
-        return True
+def _enrich_country_shows_with_tmdb(
+    tmdb_client: TMDBClient,
+    movie_db: MovieDatabase,
+    country: str,
+    shows: list[dict],
+) -> list[str]:
+    """Fetch full metadata for newly added shows and availability for every show."""
+    cached = movie_db.get_tmdb_identifiers([str(show["id"]) for show in shows])
+    errors: list[str] = []
+    for show in shows:
+        show_id = str(show["id"])
+        state = cached.get(show_id)
+        is_new_title = state is None
+        if state:
+            if not show.get("tmdbId") and state.get("tmdb_id"):
+                show["tmdbId"] = state["tmdb_id"]
+            if not show.get("imdbId") and state.get("imdb_id"):
+                show["imdbId"] = state["imdb_id"]
+        try:
+            enriched = tmdb_client.enrich_show(
+                show,
+                country=country,
+                include_metadata=is_new_title,
+                include_providers=True,
+            )
+            show.update(enriched)
+            if enriched.get("tmdbEnrichmentErrors"):
+                errors.extend(
+                    f"{show.get('title')}: {message}"
+                    for message in enriched["tmdbEnrichmentErrors"]
+                )
+        except Exception as exc:
+            errors.append(f"{show.get('title')}: {exc}")
+            logger.warning("TMDB enrichment failed for %s (%s): %s", show.get("title"), show_id, exc)
+        if tmdb_client.request_delay:
+            time.sleep(tmdb_client.request_delay)
+    return errors
 
 
 class RefreshAlreadyRunningError(RuntimeError):
@@ -192,56 +217,16 @@ def run_refresh(
                             try:
                                 country_shows = movie_client.fetch_country_shows(
                                     country, movie_cfg.providers,
-                                    include_details=database.get_watchmode_details_enabled(),
-                                    include_sources=database.get_watchmode_sources_enabled(),
                                 )
                                 if tmdb_client is not None:
-                                    cached = movie_db.get_tmdb_refresh_state(
-                                        [str(show["id"]) for show in country_shows]
+                                    tmdb_errors = _enrich_country_shows_with_tmdb(
+                                        tmdb_client, movie_db, country, country_shows
                                     )
-                                    metadata_age = timedelta(days=tmdb_cfg.metadata_refresh_days)
-                                    provider_age = timedelta(hours=tmdb_cfg.availability_refresh_hours)
-                                    tmdb_errors: list[str] = []
-                                    for show in country_shows:
-                                        state = cached.get(str(show["id"]), {})
-                                        if not show.get("tmdbId") and state.get("tmdb_id"):
-                                            show["tmdbId"] = state["tmdb_id"]
-                                        if not show.get("imdbId") and state.get("imdb_id"):
-                                            show["imdbId"] = state["imdb_id"]
-                                        refresh_metadata = _timestamp_is_stale(
-                                            state.get("tmdb_metadata_checked_at"), max_age=metadata_age
-                                        )
-                                        refresh_providers = _timestamp_is_stale(
-                                            state.get("tmdb_provider_availability_checked_at"), max_age=provider_age
-                                        )
-                                        if not refresh_metadata and not refresh_providers:
-                                            continue
-                                        try:
-                                            enriched = tmdb_client.enrich_show(
-                                                show,
-                                                country=country,
-                                                include_metadata=refresh_metadata,
-                                                include_providers=refresh_providers,
-                                            )
-                                            show.update(enriched)
-                                            if enriched.get("tmdbEnrichmentErrors"):
-                                                tmdb_errors.extend(
-                                                    f"{show.get('title')}: {message}"
-                                                    for message in enriched["tmdbEnrichmentErrors"]
-                                                )
-                                        except Exception as tmdb_exc:
-                                            tmdb_errors.append(f"{show.get('title')}: {tmdb_exc}")
-                                            logger.warning(
-                                                "TMDB enrichment failed for %s (%s): %s",
-                                                show.get("title"), show.get("id"), tmdb_exc,
-                                            )
-                                        if tmdb_client.request_delay:
-                                            time.sleep(tmdb_client.request_delay)
                                     if tmdb_errors:
                                         sample = "; ".join(tmdb_errors[:5])
                                         msg = (
                                             f"TMDB enrichment failed for {len(tmdb_errors)} title(s) "
-                                            f"in {country.upper()}; existing cached metadata was preserved. "
+                                            f"in {country.upper()}; existing metadata was preserved. "
                                             f"Examples: {sample}"
                                         )
                                         errors.append(msg)

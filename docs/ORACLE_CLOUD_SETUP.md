@@ -216,7 +216,7 @@ The default configuration refreshes Romania (`ro`) and searches these providers:
 `watchmode.countries` and `watchmode.providers` lists to
 change them. The Watchmode source IDs are resolved dynamically for Romania from its `/sources/` endpoint. The first successful complete Watchmode snapshot clears the old Movie of the Night titles and their saved show actions before importing the new catalogue. Keep this secret OCID if convenient, but replace its stored value with the Watchmode API key.
 
-Watchmode's List Titles endpoint returns lightweight title records. When the Admin Details and Sources settings are enabled, LibraryTracker retrieves title details and Romanian sources per title. Budget approximately 1 credit per 250-title listing page, 2 credits per title detail-plus-sources request, and 1 credit for the provider directory. Both per-title settings can be disabled to avoid those additional Watchmode credits; configure TMDB enrichment as described in section 5C to populate the selected metadata and Romanian provider information instead.
+Watchmode is used only for Romanian catalogue discovery through its provider directory and paginated List Titles endpoint. LibraryTracker does not call Watchmode's per-title Details or Sources endpoints. This keeps Watchmode usage to approximately one credit per 250-title list page plus one provider-directory lookup per refresh.
 
 The streaming catalogue refresh runs first, followed by the Nintendo catalogue
 and pricing refresh, within the same `library-tracker` daemon process. Movies
@@ -245,9 +245,7 @@ TMDB can supply the selected title metadata and country-specific provider availa
 
 4. Set `tmdb.enabled: true` in `config.yaml`. The VM instance principal must be allowed to read this secret. If the secret is in another compartment, add the corresponding `read secret-bundles` policy there.
 
-The default cache refreshes metadata every 30 days and Romanian provider availability every 24 hours. These intervals can be changed with `tmdb.metadata_refresh_days` and `tmdb.availability_refresh_hours`. Existing metadata is preserved when a TMDB request fails.
-
-For the lowest Watchmode credit usage, open **Admin → Refresh settings** and disable both **Fetch Watchmode title details** and **Fetch Watchmode streaming sources**. Watchmode will continue to discover the Romanian title list, while TMDB supplies the selected metadata and provider categories for titles with a TMDB match. If a title cannot be matched, LibraryTracker retains any existing provider data and records the lookup as checked to avoid retrying it on every refresh.
+When a title is first added to the local library, LibraryTracker fetches and stores its detailed metadata from TMDB. On subsequent daily refreshes, existing titles are not queried for metadata again; only their Romanian streaming-provider availability is refreshed. There are no time-based metadata or availability caches. If a TMDB request fails, previously stored values are preserved and the Watchmode catalogue refresh can still complete.
 
 TMDB provider availability is supplied in partnership with JustWatch. Keep the required TMDB and JustWatch attribution when displaying or redistributing this data, and review TMDB's current API terms and licensing requirements before public/commercial use.
 

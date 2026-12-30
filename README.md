@@ -8,13 +8,11 @@ Built to run reliably on an **Oracle Cloud Always Free Linux VM** (ARM64 Ampere 
 
 ## Features
 
-- **Movies & series library:** imports Watchmode streaming availability before the Nintendo catalogue refresh. It queries Romania (`ro`) and the configured providers (Netflix, Prime Video, Max/HBO, Disney+, and Rakuten TV) using Watchmode source IDs. Store the Watchmode API key in OCI Vault and set `LIBRARY_TRACKER_WATCHMODE_API_SECRET_OCID`.
-- **Country-aware availability:** movie and series discovery is tracked independently per configured country. A country is reconciled only after every 250-title List Titles page completes successfully. Watchmode per-title Details and Sources calls are optional and can be disabled when TMDB enrichment is configured.
+- **Movies & series library:** Watchmode discovers movies and series listed for the configured Romanian streaming providers (Netflix, Prime Video, Max/HBO, Disney+, and Rakuten TV). TMDB supplies the detailed metadata and provider availability. Store the Watchmode API key and TMDB API Read Access Token in OCI Vault.
+- **Country-aware catalogue:** Watchmode is used only to discover movies and series available from the configured providers in Romania. A country snapshot is reconciled only after every 250-title List Titles page completes successfully; no per-title Watchmode Details or Sources requests are made.
 - **Library actions:** global `Seen` and `Bought` states, plus per-user `Like`, `Dislike`, `Neutral`, and `Save for later` actions for streaming shows.
-- **Watchmode usage controls:** the Admin page can independently disable per-title Details and Sources calls. With both disabled, Watchmode is used only for the provider directory and paginated List Titles requests.
-- **TMDB enrichment:** optionally enriches Watchmode titles with the selected metadata (IMDb/TMDB IDs, plot, dates, runtime, genres, languages, ratings, posters, videos, age ratings, and TV seasons) and Romanian provider availability (subscription, free, ads, rent, and buy). TMDB data is stored locally; metadata defaults to a 30-day cache and provider availability to a 24-hour cache. Configure a TMDB API Read Access Token in OCI Vault and set `tmdb.enabled: true`.
-- **Watchmode credit usage:** each List Titles page costs 1 credit for Romania; each title Details request with appended Sources costs 2 credits. Disabling both per-title Watchmode settings avoids those per-title Watchmode charges. The provider directory costs 1 credit per refresh.
-
+- **TMDB metadata and availability:** TMDB supplies the selected title metadata and Romanian streaming providers. Full metadata is fetched once, when a title is first added to the local library. Each subsequent daily refresh checks only provider availability. Provider categories include subscription, free, ads, rent, and buy. Configure a TMDB API Read Access Token in OCI Vault and set `tmdb.enabled: true`.
+- **API usage:** Watchmode usage is limited to the provider directory and paginated List Titles calls. TMDB metadata calls occur only for newly added titles; existing titles receive a provider-availability lookup on each daily refresh.
 
 ### Store Aggregation & Scheduler
 - **Paginated catalog sync**: Fetches games and DLC from `https://searching.nintendo-europe.com/en/select?q=*&fq=type::GAME%20OR%20type:DLC&start=<start>&rows=<rows>` (0-indexed Solr pagination).

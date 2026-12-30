@@ -57,33 +57,8 @@ def _show(show_id, show_type="movie", title="Example"):
     }
 
 
-def _watchmode_details(title_id, title, title_type, source_id=1, source_name="Netflix"):
-    return {
-        "id": title_id,
-        "title": title,
-        "original_title": title,
-        "plot_overview": "A test overview",
-        "type": title_type,
-        "runtime_minutes": 100,
-        "year": 2024,
-        "end_year": None,
-        "genre_names": ["Drama", "Thriller"],
-        "poster": "https://example.test/poster.jpg",
-        "posterMedium": "https://example.test/poster-medium.jpg",
-        "posterLarge": "https://example.test/poster-large.jpg",
-        "backdrop": "https://example.test/backdrop.jpg",
-        "sources": [{
-            "source_id": source_id,
-            "name": source_name,
-            "type": "sub",
-            "region": "RO",
-            "web_url": "https://provider.example/title",
-        }],
-    }
-
-
 class TestWatchmodeClient(unittest.TestCase):
-    def test_lists_titles_in_250_item_pages_and_fetches_regional_sources(self):
+    def test_lists_titles_in_250_item_pages_without_per_title_requests(self):
         sources = [
             {"id": 1, "name": "Netflix", "regions": ["RO"]},
             {"id": 2, "name": "Amazon Prime Video", "regions": ["RO"]},
@@ -95,13 +70,15 @@ class TestWatchmodeClient(unittest.TestCase):
             _Response(sources),
             _Response({
                 "titles": [
-                    {"id": 101, "title": "Example Movie", "type": "movie", "year": 2024},
+                    {
+                        "id": 101, "title": "Example Movie", "type": "movie", "year": 2024,
+                        "imdb_id": "tt0000101", "tmdb_id": 101,
+                        "genre_names": ["Drama"], "poster": "https://example.test/poster.jpg",
+                    },
                     {"id": 202, "title": "Example Series", "type": "tv_series", "year": 2022},
                 ],
                 "page": 1, "total_results": 2, "total_pages": 1,
             }),
-            _Response(_watchmode_details(101, "Example Movie", "movie", 1, "Netflix")),
-            _Response(_watchmode_details(202, "Example Series", "tv_series", 3, "Max")),
         ])
         client = WatchmodeClient("test-key", session=session, request_delay=0)
         shows = client.fetch_country_shows(
@@ -112,8 +89,11 @@ class TestWatchmodeClient(unittest.TestCase):
         self.assertEqual(shows[0]["id"], "watchmode:101")
         self.assertEqual(shows[0]["showType"], "movie")
         self.assertEqual(shows[1]["showType"], "series")
-        self.assertEqual(shows[0]["streamingOptions"]["ro"][0]["service"]["name"], "Netflix")
-        self.assertEqual(shows[1]["streamingOptions"]["ro"][0]["service"]["name"], "Max")
+        self.assertEqual(shows[0]["tmdbId"], 101)
+        self.assertEqual(shows[0]["imdbId"], "tt0000101")
+        self.assertEqual(shows[0]["genres"], ["Drama"])
+        self.assertEqual(shows[0]["imageSet"]["verticalPoster"], "https://example.test/poster.jpg")
+        self.assertEqual(shows[0]["streamingOptions"], {})
 
         self.assertEqual(session.headers["X-API-Key"], "test-key")
         self.assertEqual(session.calls[0][1], {"regions": "RO"})
@@ -123,56 +103,8 @@ class TestWatchmodeClient(unittest.TestCase):
         self.assertEqual(list_params["limit"], 250)
         self.assertEqual(list_params["source_ids"], "1,2,3,4,5")
         self.assertEqual(list_params["types"], "movie,tv_series,tv_miniseries,tv_movie,short_film")
-        self.assertEqual(session.calls[2][1], {
-            "append_to_response": "sources", "regions": "RO"
-        })
-
-    def test_skips_details_endpoint_when_disabled_but_fetches_regional_sources(self):
-        session = _Session([
-            _Response([{"id": 1, "name": "Netflix", "regions": ["RO"]}]),
-            _Response({
-                "titles": [
-                    {"id": 101, "title": "Lightweight Movie", "type": "movie", "year": 2024}
-                ],
-                "page": 1, "total_results": 1, "total_pages": 1,
-            }),
-            _Response([{
-                "source_id": 1, "name": "Netflix", "type": "sub",
-                "region": "RO", "web_url": "https://provider.example/title",
-            }]),
-        ])
-        client = WatchmodeClient("test-key", session=session, request_delay=0)
-        shows = client.fetch_country_shows("ro", ["netflix"], include_details=False)
-
-        self.assertEqual(len(shows), 1)
-        self.assertEqual(shows[0]["title"], "Lightweight Movie")
-        self.assertIsNone(shows[0]["watchmodeDetails"])
-        self.assertEqual(shows[0]["streamingOptions"]["ro"][0]["service"]["name"], "Netflix")
-        self.assertEqual(session.calls[2][0], "https://api.watchmode.com/v1/title/101/sources/")
-        self.assertEqual(session.calls[2][1], {"regions": "RO"})
-        self.assertFalse(any("/details/" in url for url, _ in session.calls))
-
-    def test_skips_all_per_title_requests_when_details_and_sources_disabled(self):
-        session = _Session([
-            _Response([{"id": 1, "name": "Netflix", "regions": ["RO"]}]),
-            _Response({
-                "titles": [
-                    {"id": 101, "title": "List Only Movie", "type": "movie", "year": 2024}
-                ],
-                "page": 1, "total_results": 1, "total_pages": 1,
-            }),
-        ])
-        client = WatchmodeClient("test-key", session=session, request_delay=0)
-        shows = client.fetch_country_shows(
-            "ro", ["netflix"], include_details=False, include_sources=False
-        )
-
-        self.assertEqual(len(shows), 1)
-        self.assertEqual(shows[0]["title"], "List Only Movie")
-        self.assertEqual(shows[0]["streamingOptions"], {"ro": []})
-        self.assertIsNone(shows[0]["watchmodeDetails"])
         self.assertEqual(len(session.calls), 2)
-        self.assertFalse(any("/details/" in url or "/sources/" in url for url, _ in session.calls))
+        self.assertFalse(any("/details/" in url or "/title/" in url for url, _ in session.calls))
 
     def test_missing_provider_matches_fail_before_catalogue_is_reconciled(self):
         session = _Session([_Response([{"id": 1, "name": "Netflix", "regions": ["RO"]}])])
@@ -321,7 +253,7 @@ class TestMovieDatabase(unittest.TestCase):
                 self.assertTrue(row["tmdb_provider_availability_checked_at"])
                 self.assertEqual(__import__("json").loads(row["streaming_options_json"])["ro"][0]["service"]["name"],
                                  "Netflix")
-                state = db.get_tmdb_refresh_state(["watchmode:tmdb-101"])
+                state = db.get_tmdb_identifiers(["watchmode:tmdb-101"])
                 self.assertEqual(state["watchmode:tmdb-101"]["tmdb_id"], 101)
                 self.assertEqual(state["watchmode:tmdb-101"]["imdb_id"], "tt0000101")
             finally:
