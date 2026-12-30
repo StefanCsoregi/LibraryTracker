@@ -61,7 +61,7 @@ tmdb:
   metadata_refresh_days: 30
   availability_refresh_hours: 24
   request_timeout_seconds: 30
-  request_delay_seconds: 0.05
+  request_delay_seconds: 0.1
   max_retries: 3
   retry_backoff_seconds: 1.0
 
