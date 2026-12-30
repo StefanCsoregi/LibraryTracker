@@ -522,6 +522,7 @@ def create_app(
             csrf_token=_ensure_csrf_token(),
             last_refresh_at=stats["last_refresh_at"],
             last_refresh_status=stats["last_refresh_status"],
+            unread_errors=stats["unread_errors"],
             active_nav="movies",
             countries=list(app_config.movie_api.countries),
             default_country=app_config.movie_api.countries[0],
