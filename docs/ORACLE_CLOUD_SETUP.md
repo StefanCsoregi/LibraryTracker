@@ -216,7 +216,7 @@ The default configuration refreshes Romania (`ro`) and searches these providers:
 `watchmode.countries` and `watchmode.providers` lists to
 change them. The Watchmode source IDs are resolved dynamically for Romania from its `/sources/` endpoint. The first successful complete Watchmode snapshot clears the old Movie of the Night titles and their saved show actions before importing the new catalogue. Keep this secret OCID if convenient, but replace its stored value with the Watchmode API key.
 
-Watchmode's List Titles endpoint returns lightweight title records. LibraryTracker retrieves details and Romanian streaming sources for each title in a separate request. Budget approximately 1 credit per 250-title listing page, 2 credits per title detail-plus-sources request, and 1 credit for the provider directory.
+Watchmode's List Titles endpoint returns lightweight title records. When the Admin Details and Sources settings are enabled, LibraryTracker retrieves title details and Romanian sources per title. Budget approximately 1 credit per 250-title listing page, 2 credits per title detail-plus-sources request, and 1 credit for the provider directory. Both per-title settings can be disabled to avoid those additional Watchmode credits; configure TMDB enrichment as described in section 5C to populate the selected metadata and Romanian provider information instead.
 
 The streaming catalogue refresh runs first, followed by the Nintendo catalogue
 and pricing refresh, within the same `library-tracker` daemon process. Movies
