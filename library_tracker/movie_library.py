@@ -307,7 +307,7 @@ class MovieDatabase:
 
     def search_shows(
         self, *, query: str = "", show_type: str = "", country: str = "ro",
-        availability: str = "all", user_id: str = "", page: int = 1,
+        availability: str = "all", action: str = "", user_id: str = "", page: int = 1,
         page_size: int = 30,
     ) -> tuple[list[dict[str, Any]], int]:
         clauses = ["a.country = ?"]
@@ -322,6 +322,21 @@ class MovieDatabase:
             clauses.append("a.is_available = 1")
         elif availability == "unavailable":
             clauses.append("a.is_available = 0")
+        if action == "none":
+            clauses.append("""NOT EXISTS (
+                SELECT 1 FROM library_item_actions x
+                WHERE x.item_type='show' AND x.item_id=s.show_id AND x.is_active=1
+                  AND (x.scope='global' OR (x.scope='user' AND x.user_id=?))
+            )""")
+            params.append(user_id)
+        elif action:
+            clauses.append("""EXISTS (
+                SELECT 1 FROM library_item_actions x
+                WHERE x.item_type='show' AND x.item_id=s.show_id
+                  AND x.action=? AND x.is_active=1
+                  AND (x.scope='global' OR (x.scope='user' AND x.user_id=?))
+            )""")
+            params.extend([action, user_id])
         where = " AND ".join(clauses)
         page = max(1, int(page))
         page_size = max(1, min(100, int(page_size)))
