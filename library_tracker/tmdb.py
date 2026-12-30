@@ -180,7 +180,8 @@ class TMDBClient:
 
         images = details.get("images") or {}
         posters = []
-        for poster in images.get("posters", []) if isinstance(images, dict) else []:
+        poster_rows = images.get("posters", []) if isinstance(images, dict) else []
+        for poster in poster_rows:
             if not isinstance(poster, dict):
                 continue
             posters.append({
@@ -195,7 +196,9 @@ class TMDBClient:
 
         videos = []
         video_results = (details.get("videos") or {}).get("results", [])
-        for video in video_results if isinstance(video_results, list) else []:
+        if not isinstance(video_results, list):
+            video_results = []
+        for video in video_results:
             if not isinstance(video, dict):
                 continue
             item = dict(video)
@@ -218,7 +221,8 @@ class TMDBClient:
             if isinstance(item, dict)
         ]
         seasons = []
-        for season in details.get("seasons", []) if show_type == "tv" else []:
+        season_rows = details.get("seasons", []) if show_type == "tv" else []
+        for season in season_rows:
             if not isinstance(season, dict):
                 continue
             seasons.append({
