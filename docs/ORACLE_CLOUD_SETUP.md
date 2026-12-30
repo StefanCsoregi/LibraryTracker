@@ -194,7 +194,7 @@ or in plain text in `config.yaml`.
 
    ```json
    {
-     "api_key": "YOUR_MOVIE_OF_THE_NIGHT_API_KEY"
+     "api_key": "YOUR_WATCHMODE_API_KEY"
    }
    ```
 
@@ -214,7 +214,7 @@ or in plain text in `config.yaml`.
 The default configuration refreshes Romania (`ro`) and searches these providers:
 `netflix`, `prime`, `hbo`, `disney`, and `rakutentv`. Edit the
 `watchmode.countries` and `watchmode.providers` lists to
-change them. The Watchmode source IDs are resolved dynamically for Romania from its `/sources/` endpoint.
+change them. The Watchmode source IDs are resolved dynamically for Romania from its `/sources/` endpoint. The first successful complete Watchmode snapshot clears the old Movie of the Night titles and their saved show actions before importing the new catalogue. Keep this secret OCID if convenient, but replace its stored value with the Watchmode API key.
 
 The streaming catalogue refresh runs first, followed by the Nintendo catalogue
 and pricing refresh, within the same `library-tracker` daemon process. Movies
