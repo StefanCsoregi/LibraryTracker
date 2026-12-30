@@ -180,11 +180,11 @@ class AppConfig:
     schedule: ScheduleConfig = field(default_factory=ScheduleConfig)
     api: StoreApiConfig = field(default_factory=StoreApiConfig)
     movie_api: MovieApiConfig = field(default_factory=MovieApiConfig)
-    tmdb: TmdbApiConfig = field(default_factory=TmdbApiConfig)
     database: DatabaseConfig = field(default_factory=DatabaseConfig)
     logging: LoggingConfig = field(default_factory=LoggingConfig)
     web: WebConfig = field(default_factory=WebConfig)
     config_path: Path | None = None
+    tmdb: TmdbApiConfig = field(default_factory=TmdbApiConfig)
 
 
 def _parse_refresh_entries(raw_entries: Any) -> list[RefreshTimeEntry]:
