@@ -26,9 +26,9 @@
     <p class="admin-help">These switches apply to both automatic and manual refreshes. Changes are saved and remain in effect across sessions and restarts.</p>
     <div style="display:grid;gap:14px;max-width:620px">
       <label class="check-item"><input type="checkbox" id="refresh-movies-toggle" {% if refresh_settings.movies %}checked{% endif %}><span>Refresh Movies</span></label>
-      <p class="admin-help">Last Movies Refresh: <strong id="last-movies-refresh">{{ last_movies_refresh_at or 'Never' }}</strong></p>
+      <p class="admin-help">Last Movies Refresh: <strong id="last-movies-refresh" data-refresh-date data-iso="{{ last_movies_refresh_at or '' }}">{{ last_movies_refresh_at or 'Never' }}</strong></p>
       <label class="check-item"><input type="checkbox" id="refresh-games-toggle" {% if refresh_settings.games %}checked{% endif %}><span>Refresh Games</span></label>
-      <p class="admin-help">Last Games Refresh: <strong id="last-games-refresh">{{ last_games_refresh_at or 'Never' }}</strong></p>
+      <p class="admin-help">Last Games Refresh: <strong id="last-games-refresh" data-refresh-date data-iso="{{ last_games_refresh_at or '' }}">{{ last_games_refresh_at or 'Never' }}</strong></p>
       <div class="admin-actions"><button type="button" class="btn btn-primary" id="save-refresh-settings">Save settings</button><span class="admin-status" id="refresh-settings-status" role="status"></span></div>
     </div>
   </section>
