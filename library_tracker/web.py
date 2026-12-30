@@ -530,7 +530,7 @@ def create_app(
         parsed = urlsplit(endpoint)
         path = parsed.path
         if parsed.scheme or parsed.netloc or not path.startswith("/") or path.startswith("//") or ".." in path.split("/") or "\\\\" in path:
-            return jsonify({"error": "Use a relative API path on the configured Movie of the Night API host."}), 400
+            return jsonify({"error": "Use a relative API path on the configured Watchmode API host."}), 400
         if not all(part and all(ch.isalnum() or ch in "_-" for ch in part) for part in path.strip("/").split("/")):
             return jsonify({"error": "The endpoint path contains unsupported characters."}), 400
         params = dict(parse_qsl(parsed.query, keep_blank_values=True))
@@ -541,11 +541,11 @@ def create_app(
             params.update({str(key): str(value) for key, value in extra_params.items()})
         movie_cfg = app_config.movie_api
         if not movie_cfg.enabled or not movie_cfg.api_key_secret_ocid:
-            return jsonify({"error": "Movie of the Night API is not enabled or its OCI Vault secret is not configured."}), 503
+            return jsonify({"error": "Watchmode API is not enabled or its OCI Vault secret is not configured."}), 503
         client = None
         try:
             api_key = load_api_key_from_oci(movie_cfg.api_key_secret_ocid)
-            client = MovieOfTheNightClient(
+            client = WatchmodeClient(
                 api_key,
                 base_url=movie_cfg.base_url,
                 timeout=movie_cfg.request_timeout_seconds,
@@ -556,7 +556,7 @@ def create_app(
             result = client._get_json(path, params)
             return jsonify({"endpoint": path, "params": params, "result": result})
         except Exception as exc:
-            app.logger.exception("Admin Movie of the Night API query failed")
+            app.logger.exception("Admin Watchmode API query failed")
             return jsonify({"error": str(exc)}), 502
         finally:
             if client is not None:
