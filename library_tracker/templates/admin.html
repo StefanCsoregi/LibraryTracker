@@ -48,9 +48,9 @@
 
       <section class="admin-panel">
         <h2>Watchmode API query</h2>
-        <p class="admin-help">Enter a relative GET endpoint path, including any query string. Requests use the configured API base URL and the API key stored in OCI Vault; the key is never sent to the browser. Example: <code>/shows/search/title?title=Dune&amp;country=ro</code>.</p>
+        <p class="admin-help">Enter a relative GET endpoint path, including any query string. Requests use the configured API base URL and the API key stored in OCI Vault; the key is never sent to the browser. Example: <code>/list-titles/?regions=RO&amp;types=movie&amp;limit=250</code>.</p>
         <label class="filter-heading" for="admin-api-endpoint">Endpoint path and query parameters</label>
-        <input id="admin-api-endpoint" class="input" type="text" spellcheck="false" value="/shows/search/title?title=Dune&amp;country=ro">
+        <input id="admin-api-endpoint" class="input" type="text" spellcheck="false" value="/list-titles/?regions=RO&amp;types=movie&amp;limit=250">
         <div class="admin-actions"><button type="button" class="btn btn-primary" id="run-api-btn">Run API query</button></div>
         <div class="admin-status" id="api-status" role="status"></div>
         <div class="admin-output" id="api-output" aria-live="polite"><p class="admin-help">API response will appear here.</p></div>
