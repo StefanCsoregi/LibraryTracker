@@ -427,8 +427,10 @@ def create_app(
         return wrapped
 
     @app.get("/admin")
-    @admin_required
+    @login_required(None)
     def admin_page() -> str:
+        if not session.get("is_admin"):
+            return render_not_found()
         db = get_db()
         stats = db.get_stats()
         return render_template(
