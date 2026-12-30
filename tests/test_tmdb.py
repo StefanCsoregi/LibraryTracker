@@ -143,7 +143,7 @@ class TestTMDBClient(unittest.TestCase):
         self.assertEqual(result["ageRatings"][0]["rating"], "15")
         self.assertTrue(result["providerAvailabilityFetched"])
         self.assertEqual(session.calls[0][1]["external_source"], "imdb_id")
-        self.assertTrue(session.calls[1][0].endswith("/tv/202/watch/providers") is False)
+        self.assertTrue(session.calls[1][0].endswith("/tv/202"))
         self.assertTrue(session.calls[2][0].endswith("/tv/202/watch/providers"))
 
     def test_missing_tmdb_match_is_marked_checked_without_clearing_existing_providers(self):
