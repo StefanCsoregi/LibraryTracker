@@ -545,6 +545,7 @@ def create_app(
             show_type=request.args.get("type", ""),
             country=country,
             availability=request.args.get("availability", "all"),
+            action=request.args.get("action", ""),
             user_id=session.get("username", ""),
             page=page,
             page_size=app_config.web.page_size,
