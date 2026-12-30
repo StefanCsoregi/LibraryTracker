@@ -89,6 +89,7 @@ class TestRefreshService(unittest.TestCase):
                 self.assertEqual(db.get_game("1")["is_available"], 1)
                 self.assertEqual(db.get_game("2")["is_available"], 0)
                 self.assertEqual(db.get_game("3")["is_available"], 0)
+                self.assertIsNotNone(db.get_last_games_refresh_at())
 
     def test_partial_catalog_refresh_does_not_change_availability(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

@@ -276,6 +276,10 @@ def run_refresh(
                         ):
                             time.sleep(config.api.request_delay_seconds)
     
+                # Record the Games timestamp only after the complete Games refresh
+                # workflow (catalogue and optional pricing) has finished.
+                completed_at = utc_now().isoformat().replace("+00:00", "Z")
+                database.set_metadata("last_games_refresh_at", completed_at)
                 stats.games_refreshed = True
 
             stats.status = "partial" if errors else "success"
