@@ -93,6 +93,24 @@ class TestMovieDatabase(unittest.TestCase):
             finally:
                 db.close()
 
+    def test_new_action_types_can_be_registered_with_either_scope(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            db = MovieDatabase(Path(tmp) / "library.db")
+            try:
+                db.refresh_country("ro", ["netflix"], [_show("tmdb:1")])
+                db.register_action_type("Archived", "global")
+                db.register_action_type("Private note", "user")
+                self.assertTrue(db.set_action("tmdb:1", "Archived", user_id="alice", active=True))
+                self.assertTrue(db.set_action("tmdb:1", "Private note", user_id="alice", active=True))
+                alice, _ = db.search_shows(country="ro", user_id="alice")
+                bob, _ = db.search_shows(country="ro", user_id="bob")
+                alice_actions = {item["action"] for item in __import__("json").loads(alice[0]["actions_json"])}
+                bob_actions = {item["action"] for item in __import__("json").loads(bob[0]["actions_json"])}
+                self.assertEqual(alice_actions, {"Archived", "Private note"})
+                self.assertEqual(bob_actions, {"Archived"})
+            finally:
+                db.close()
+
     def test_global_seen_and_personal_like_are_separate(self):
         with tempfile.TemporaryDirectory() as tmp:
             db = MovieDatabase(Path(tmp) / "library.db")
