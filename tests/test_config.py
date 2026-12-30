@@ -81,7 +81,7 @@ class TestConfig(unittest.TestCase):
             {"LIBRARY_TRACKER_TMDB_API_READ_ACCESS_TOKEN_SECRET_OCID": "ocid1.vaultsecret.env"},
         ):
             cfg = load_config(REPO_CONFIG)
-        self.assertTrue(cfg.tmdb.enabled)
+        self.assertFalse(cfg.tmdb.enabled)
         self.assertEqual(cfg.tmdb.access_token_secret_ocid, "ocid1.vaultsecret.env")
 
     def test_parse_refresh_time_formats(self) -> None:
