@@ -163,18 +163,13 @@ def run_refresh(
                         )
                         tmdb_cfg = config.tmdb
                         if tmdb_cfg.enabled:
-                            if not tmdb_cfg.access_token_secret_ocid:
-                                msg = (
-                                    "TMDB enrichment is enabled but no API Read Access Token secret is configured. "
-                                    "Set tmdb.access_token_secret_ocid or "
-                                    "LIBRARY_TRACKER_TMDB_API_READ_ACCESS_TOKEN_SECRET_OCID."
-                                )
-                                errors.append(msg)
-                                database.record_refresh_error(
-                                    run_id=stats.run_id, stage="tmdb",
-                                    message=msg, details="TMDB enrichment was skipped; Watchmode refresh will continue.",
-                                )
-                            else:
+                            try:
+                                if not tmdb_cfg.access_token_secret_ocid:
+                                    raise ValueError(
+                                        "TMDB enrichment is enabled but no API Read Access Token secret is configured. "
+                                        "Set tmdb.access_token_secret_ocid or "
+                                        "LIBRARY_TRACKER_TMDB_API_READ_ACCESS_TOKEN_SECRET_OCID."
+                                    )
                                 token = load_tmdb_access_token_from_oci(tmdb_cfg.access_token_secret_ocid)
                                 tmdb_client = TMDBClient(
                                     token,
@@ -185,6 +180,14 @@ def run_refresh(
                                     retry_backoff=tmdb_cfg.retry_backoff_seconds,
                                     request_delay=tmdb_cfg.request_delay_seconds,
                                 )
+                            except Exception as tmdb_init_exc:
+                                msg = f"TMDB enrichment initialization failed; Watchmode refresh will continue: {tmdb_init_exc}"
+                                errors.append(msg)
+                                database.record_refresh_error(
+                                    run_id=stats.run_id, stage="tmdb",
+                                    message=msg, details="TMDB enrichment was skipped; Watchmode refresh will continue.",
+                                )
+                                logger.exception(msg)
                         for country in movie_cfg.countries:
                             try:
                                 country_shows = movie_client.fetch_country_shows(
