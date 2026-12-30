@@ -1,4 +1,4 @@
-"""Movie of the Night catalogue ingestion and persistence.
+"""Watchmode movie and series catalogue ingestion and persistence.
 
 The API returns one record per movie or series. Season/episode granularity is
 intentionally not requested so series remain a single library item.
@@ -8,7 +8,6 @@ from __future__ import annotations
 import base64
 import json
 import logging
-import os
 import sqlite3
 import time
 from pathlib import Path
@@ -195,8 +194,13 @@ class WatchmodeClient:
                 raise MovieApiError(
                     f"Watchmode pagination returned page {reported_page!r} while page {page} was requested."
                 )
-            if not isinstance(reported_total, int) or reported_total < 1:
+            if not isinstance(reported_total, int) or reported_total < 0:
                 raise MovieApiError("Watchmode /list-titles response is missing a valid total_pages value.")
+            if reported_total == 0:
+                if page != 1 or payload["titles"]:
+                    raise MovieApiError("Watchmode returned an inconsistent empty pagination result.")
+                yield []
+                return
             if total_pages is None:
                 total_pages = reported_total
             elif reported_total != total_pages:
