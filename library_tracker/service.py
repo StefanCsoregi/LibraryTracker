@@ -186,7 +186,7 @@ def run_refresh(
                     stats.movies_refreshed = True
 
             if refresh_settings["games"]:
-                    # Step 1: Paginate through Nintendo search endpoint and upsert page by page (low memory usage)
+                # Step 1: Paginate through Nintendo search endpoint and upsert page by page (low memory usage)
                 for total_found, page_start, games_page in api_client.iter_game_pages(
                     max_games=max_games
                 ):
