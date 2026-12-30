@@ -92,7 +92,7 @@ class StoreApiConfig:
 class MovieApiConfig:
     """Movie of the Night API and streaming-catalog settings."""
 
-    enabled: bool = True
+    enabled: bool = False
     api_key_secret_ocid: str | None = None
     base_url: str = "https://api.movieofthenight.com/v4"
     countries: tuple[str, ...] = ("ro",)
@@ -316,7 +316,7 @@ def load_config(path: str | Path = "config.yaml") -> AppConfig:
     if movie_timeout < 1 or movie_delay < 0 or movie_retries < 0 or movie_backoff < 0:
         raise ValueError("Invalid Movie of the Night request timeout, delay, retry count, or backoff.")
     movie_api_cfg = MovieApiConfig(
-        enabled=bool(raw_movie.get("enabled", True)),
+        enabled=bool(raw_movie.get("enabled", False)),
         api_key_secret_ocid=str(movie_secret_ocid).strip() if movie_secret_ocid else None,
         base_url=str(raw_movie.get("base_url", "https://api.movieofthenight.com/v4")).strip().rstrip("/"),
         countries=movie_countries,
