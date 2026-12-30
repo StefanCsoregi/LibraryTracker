@@ -23,6 +23,45 @@ from .tmdb import TMDBClient, load_tmdb_access_token_from_oci
 logger = logging.getLogger(__name__)
 
 
+def _enrich_country_shows_with_tmdb(
+    tmdb_client: TMDBClient,
+    movie_db: MovieDatabase,
+    country: str,
+    shows: list[dict],
+) -> list[str]:
+    """Fetch full metadata for newly added shows and availability for every show."""
+    cached = movie_db.get_tmdb_refresh_state([str(show["id"]) for show in shows])
+    errors: list[str] = []
+    for show in shows:
+        show_id = str(show["id"])
+        state = cached.get(show_id)
+        is_new_title = state is None
+        if state:
+            if not show.get("tmdbId") and state.get("tmdb_id"):
+                show["tmdbId"] = state["tmdb_id"]
+            if not show.get("imdbId") and state.get("imdb_id"):
+                show["imdbId"] = state["imdb_id"]
+        try:
+            enriched = tmdb_client.enrich_show(
+                show,
+                country=country,
+                include_metadata=is_new_title,
+                include_providers=True,
+            )
+            show.update(enriched)
+            if enriched.get("tmdbEnrichmentErrors"):
+                errors.extend(
+                    f"{show.get('title')}: {message}"
+                    for message in enriched["tmdbEnrichmentErrors"]
+                )
+        except Exception as exc:
+            errors.append(f"{show.get('title')}: {exc}")
+            logger.warning("TMDB enrichment failed for %s (%s): %s", show.get("title"), show_id, exc)
+        if tmdb_client.request_delay:
+            time.sleep(tmdb_client.request_delay)
+    return errors
+
+
 class RefreshAlreadyRunningError(RuntimeError):
     """Raised when another refresh holds the lock file."""
 
@@ -180,40 +219,9 @@ def run_refresh(
                                     country, movie_cfg.providers,
                                 )
                                 if tmdb_client is not None:
-                                    cached = movie_db.get_tmdb_refresh_state(
-                                        [str(show["id"]) for show in country_shows]
+                                    tmdb_errors = _enrich_country_shows_with_tmdb(
+                                        tmdb_client, movie_db, country, country_shows
                                     )
-                                    tmdb_errors: list[str] = []
-                                    for show in country_shows:
-                                        show_id = str(show["id"])
-                                        state = cached.get(show_id)
-                                        is_new_title = state is None
-                                        if state:
-                                            if not show.get("tmdbId") and state.get("tmdb_id"):
-                                                show["tmdbId"] = state["tmdb_id"]
-                                            if not show.get("imdbId") and state.get("imdb_id"):
-                                                show["imdbId"] = state["imdb_id"]
-                                        try:
-                                            enriched = tmdb_client.enrich_show(
-                                                show,
-                                                country=country,
-                                                include_metadata=is_new_title,
-                                                include_providers=True,
-                                            )
-                                            show.update(enriched)
-                                            if enriched.get("tmdbEnrichmentErrors"):
-                                                tmdb_errors.extend(
-                                                    f"{show.get('title')}: {message}"
-                                                    for message in enriched["tmdbEnrichmentErrors"]
-                                                )
-                                        except Exception as tmdb_exc:
-                                            tmdb_errors.append(f"{show.get('title')}: {tmdb_exc}")
-                                            logger.warning(
-                                                "TMDB enrichment failed for %s (%s): %s",
-                                                show.get("title"), show_id, tmdb_exc,
-                                            )
-                                        if tmdb_client.request_delay:
-                                            time.sleep(tmdb_client.request_delay)
                                     if tmdb_errors:
                                         sample = "; ".join(tmdb_errors[:5])
                                         msg = (
