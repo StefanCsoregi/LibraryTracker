@@ -321,9 +321,12 @@ class TMDBClient:
         tmdb_id = self._resolve_tmdb_id(show)
         if tmdb_id is None:
             result: dict[str, Any] = {"tmdbEnrichmentStatus": "no_tmdb_match"}
-            if include_metadata:
+            # Cache a genuine external-ID lookup miss, but retry titles with no IDs
+            # because Watchmode may supply an IMDb/TMDB ID in a later catalogue refresh.
+            has_external_id = bool(show.get("tmdbId") or show.get("imdbId"))
+            if has_external_id and include_metadata:
                 result["tmdbMetadataCheckedAt"] = _utc_now()
-            if include_providers:
+            if has_external_id and include_providers:
                 result["tmdbProviderAvailabilityCheckedAt"] = _utc_now()
             return result
         enriched: dict[str, Any] = {"tmdbId": tmdb_id, "tmdbEnrichmentStatus": "matched"}
