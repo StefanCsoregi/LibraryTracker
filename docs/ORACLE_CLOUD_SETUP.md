@@ -182,6 +182,46 @@ The `oci` Python SDK is installed from `requirements.txt`; the SDK uses instance
 
 ---
 
+### 5B. Create the Movie of the Night API secret
+
+The refresh daemon also reads the Movie of the Night API key from OCI Vault using
+the VM's instance-principal identity. The key is never stored in the repository
+or in plain text in `config.yaml`.
+
+1. In the Movie of the Night Developers Platform, create an API key.
+2. In OCI Vault, create a secret such as `librarytracker-movie-api-key`. Store
+   its contents as JSON:
+
+   ```json
+   {
+     "api_key": "YOUR_MOVIE_OF_THE_NIGHT_API_KEY"
+   }
+   ```
+
+3. Copy the secret OCID. Add it to the `movie_of_the_night.api_key_secret_ocid`
+   setting in `config.yaml`, or set this environment variable in
+   `/opt/library_tracker/deploy/library-tracker.service`:
+
+   ```ini
+   Environment=LIBRARY_TRACKER_MOVIE_API_SECRET_OCID=<YOUR_SECRET_OCID>
+   ```
+
+4. Ensure the VM's dynamic group policy from section 5 also grants
+   `read secret-bundles` access to this secret's compartment. If the Movie of
+   the Night secret is in another compartment, add the corresponding policy
+   there as well.
+
+The default configuration refreshes Romania (`ro`) and searches these catalogs:
+`netflix`, `prime`, `hbo`, `disney`, and `rakutentv`. Edit the
+`movie_of_the_night.countries` and `movie_of_the_night.catalogs` lists to
+change them. The API supports up to 32 catalog IDs per request.
+
+The streaming catalogue refresh runs first, followed by the Nintendo catalogue
+and pricing refresh, within the same `library-tracker` daemon process. Movies
+and series are imported as individual show records; seasons and episodes are
+not separate library entries. If a country refresh fails or pagination is
+incomplete, the previous availability state for that country is preserved.
+
 ## 6. Run a Smoke Test & Initial Sync
 
 ```bash
