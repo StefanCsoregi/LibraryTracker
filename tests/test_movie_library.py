@@ -111,6 +111,21 @@ class TestMovieDatabase(unittest.TestCase):
             finally:
                 db.close()
 
+    def test_added_at_is_set_once_and_preserved_on_metadata_refresh(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            db = MovieDatabase(Path(tmp) / "library.db")
+            try:
+                db.refresh_country("ro", ["netflix"], [_show("tmdb:1")])
+                first_rows, _ = db.search_shows(country="ro")
+                first_added_at = first_rows[0]["added_at"]
+                self.assertTrue(first_added_at)
+                db.refresh_country("ro", ["netflix"], [_show("tmdb:1", title="Updated title")])
+                refreshed_rows, _ = db.search_shows(country="ro")
+                self.assertEqual(refreshed_rows[0]["added_at"], first_added_at)
+                self.assertEqual(refreshed_rows[0]["title"], "Updated title")
+            finally:
+                db.close()
+
     def test_global_seen_and_personal_like_are_separate(self):
         with tempfile.TemporaryDirectory() as tmp:
             db = MovieDatabase(Path(tmp) / "library.db")
