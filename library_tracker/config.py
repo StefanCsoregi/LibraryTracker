@@ -109,6 +109,22 @@ class MovieApiConfig:
 
 
 @dataclass(frozen=True)
+class TmdbApiConfig:
+    """TMDB metadata and streaming-provider enrichment settings."""
+
+    enabled: bool = False
+    access_token_secret_ocid: str | None = None
+    base_url: str = "https://api.themoviedb.org/3"
+    language: str = "en-US"
+    metadata_refresh_days: int = 30
+    availability_refresh_hours: int = 24
+    request_timeout_seconds: int = 30
+    request_delay_seconds: float = 0.1
+    max_retries: int = 3
+    retry_backoff_seconds: float = 1.0
+
+
+@dataclass(frozen=True)
 class DatabaseConfig:
     """SQLite database configuration."""
 
@@ -168,6 +184,7 @@ class AppConfig:
     logging: LoggingConfig = field(default_factory=LoggingConfig)
     web: WebConfig = field(default_factory=WebConfig)
     config_path: Path | None = None
+    tmdb: TmdbApiConfig = field(default_factory=TmdbApiConfig)
 
 
 def _parse_refresh_entries(raw_entries: Any) -> list[RefreshTimeEntry]:
@@ -336,6 +353,36 @@ def load_config(path: str | Path = "config.yaml") -> AppConfig:
         retry_backoff_seconds=movie_backoff,
     )
 
+    # TMDB enrichment (optional; uses an OCI Vault API Read Access Token).
+    raw_tmdb = data.get("tmdb") or {}
+    tmdb_secret_ocid = (
+        os.environ.get("LIBRARY_TRACKER_TMDB_API_READ_ACCESS_TOKEN_SECRET_OCID")
+        or raw_tmdb.get("access_token_secret_ocid")
+    )
+    tmdb_timeout = int(raw_tmdb.get("request_timeout_seconds", 30))
+    tmdb_delay = float(raw_tmdb.get("request_delay_seconds", 0.1))
+    tmdb_retries = int(raw_tmdb.get("max_retries", 3))
+    tmdb_backoff = float(raw_tmdb.get("retry_backoff_seconds", 1.0))
+    tmdb_metadata_days = int(raw_tmdb.get("metadata_refresh_days", 30))
+    tmdb_availability_hours = int(raw_tmdb.get("availability_refresh_hours", 24))
+    if (
+        tmdb_timeout < 1 or tmdb_delay < 0 or tmdb_retries < 0 or tmdb_backoff < 0
+        or tmdb_metadata_days < 1 or tmdb_availability_hours < 1
+    ):
+        raise ValueError("Invalid TMDB timeout, delay, retry, or cache-expiration setting.")
+    tmdb_cfg = TmdbApiConfig(
+        enabled=bool(raw_tmdb.get("enabled", bool(tmdb_secret_ocid))),
+        access_token_secret_ocid=str(tmdb_secret_ocid).strip() if tmdb_secret_ocid else None,
+        base_url=str(raw_tmdb.get("base_url", TmdbApiConfig.base_url)).strip().rstrip("/"),
+        language=str(raw_tmdb.get("language", "en-US")).strip() or "en-US",
+        metadata_refresh_days=tmdb_metadata_days,
+        availability_refresh_hours=tmdb_availability_hours,
+        request_timeout_seconds=tmdb_timeout,
+        request_delay_seconds=tmdb_delay,
+        max_retries=tmdb_retries,
+        retry_backoff_seconds=tmdb_backoff,
+    )
+
     # Database
     raw_db = data.get("database") or {}
     db_path = _resolve_relative_path(str(raw_db.get("path", "data/library_tracker.db")), base_dir)
@@ -412,6 +459,7 @@ def load_config(path: str | Path = "config.yaml") -> AppConfig:
         schedule=schedule_cfg,
         api=api_cfg,
         movie_api=movie_api_cfg,
+        tmdb=tmdb_cfg,
         database=db_cfg,
         logging=log_cfg,
         web=web_cfg,

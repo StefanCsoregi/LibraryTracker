@@ -216,13 +216,40 @@ The default configuration refreshes Romania (`ro`) and searches these providers:
 `watchmode.countries` and `watchmode.providers` lists to
 change them. The Watchmode source IDs are resolved dynamically for Romania from its `/sources/` endpoint. The first successful complete Watchmode snapshot clears the old Movie of the Night titles and their saved show actions before importing the new catalogue. Keep this secret OCID if convenient, but replace its stored value with the Watchmode API key.
 
-Watchmode's List Titles endpoint returns lightweight title records. LibraryTracker retrieves details and Romanian streaming sources for each title in a separate request. Budget approximately 1 credit per 250-title listing page, 2 credits per title detail-plus-sources request, and 1 credit for the provider directory.
+Watchmode's List Titles endpoint returns lightweight title records. When the Admin Details and Sources settings are enabled, LibraryTracker retrieves title details and Romanian sources per title. Budget approximately 1 credit per 250-title listing page, 2 credits per title detail-plus-sources request, and 1 credit for the provider directory. Both per-title settings can be disabled to avoid those additional Watchmode credits; configure TMDB enrichment as described in section 5C to populate the selected metadata and Romanian provider information instead.
 
 The streaming catalogue refresh runs first, followed by the Nintendo catalogue
 and pricing refresh, within the same `library-tracker` daemon process. Movies
 and series are imported as individual show records; seasons and episodes are
 not separate library entries. If a country refresh fails or pagination is
 incomplete, the previous availability state for that country is preserved.
+
+### 5C. Configure TMDB metadata and streaming availability
+
+TMDB can supply the selected title metadata and country-specific provider availability without consuming Watchmode credits. LibraryTracker uses the TMDB API Read Access Token (not the v3 API key) and stores the returned fields in the existing SQLite database.
+
+1. Create an API Read Access Token in your TMDB account settings.
+2. In OCI Vault, create a secret such as `librarytracker-tmdb-api-token`. Store either the raw token or this JSON:
+
+   ```json
+   {
+     "access_token": "YOUR_TMDB_API_READ_ACCESS_TOKEN"
+   }
+   ```
+
+3. Copy the secret OCID and set `tmdb.access_token_secret_ocid` in `config.yaml`, or add this environment variable to `deploy/library-tracker.service`:
+
+   ```ini
+   Environment=LIBRARY_TRACKER_TMDB_API_READ_ACCESS_TOKEN_SECRET_OCID=<YOUR_SECRET_OCID>
+   ```
+
+4. Set `tmdb.enabled: true` in `config.yaml`. The VM instance principal must be allowed to read this secret. If the secret is in another compartment, add the corresponding `read secret-bundles` policy there.
+
+The default cache refreshes metadata every 30 days and Romanian provider availability every 24 hours. These intervals can be changed with `tmdb.metadata_refresh_days` and `tmdb.availability_refresh_hours`. Existing metadata is preserved when a TMDB request fails.
+
+For the lowest Watchmode credit usage, open **Admin → Refresh settings** and disable both **Fetch Watchmode title details** and **Fetch Watchmode streaming sources**. Watchmode will continue to discover the Romanian title list, while TMDB supplies the selected metadata and provider categories for titles with a TMDB match. If a title cannot be matched, LibraryTracker retains any existing provider data and records the lookup as checked to avoid retrying it on every refresh.
+
+TMDB provider availability is supplied in partnership with JustWatch. Keep the required TMDB and JustWatch attribution when displaying or redistributing this data, and review TMDB's current API terms and licensing requirements before public/commercial use.
 
 ## 6. Run a Smoke Test & Initial Sync
 

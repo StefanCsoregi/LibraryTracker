@@ -62,6 +62,28 @@ class TestConfig(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "not allowed in config.yaml"):
                 load_config(cfg_file)
 
+    def test_tmdb_settings_can_be_configured_with_vault_secret(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg_file = Path(tmp) / "tmdb.yaml"
+            cfg_file.write_text(
+                "tmdb:\n  enabled: true\n  access_token_secret_ocid: ocid1.vaultsecret.example\n"
+                "  metadata_refresh_days: 14\n  availability_refresh_hours: 12\n",
+                encoding="utf-8",
+            )
+            cfg = load_config(cfg_file)
+            self.assertTrue(cfg.tmdb.enabled)
+            self.assertEqual(cfg.tmdb.access_token_secret_ocid, "ocid1.vaultsecret.example")
+            self.assertEqual(cfg.tmdb.metadata_refresh_days, 14)
+            self.assertEqual(cfg.tmdb.availability_refresh_hours, 12)
+
+        with patch.dict(
+            os.environ,
+            {"LIBRARY_TRACKER_TMDB_API_READ_ACCESS_TOKEN_SECRET_OCID": "ocid1.vaultsecret.env"},
+        ):
+            cfg = load_config(REPO_CONFIG)
+        self.assertFalse(cfg.tmdb.enabled)
+        self.assertEqual(cfg.tmdb.access_token_secret_ocid, "ocid1.vaultsecret.env")
+
     def test_parse_refresh_time_formats(self) -> None:
         self.assertEqual(parse_refresh_time("04:00"), (4, 0))
         self.assertEqual(parse_refresh_time("16:30"), (16, 30))

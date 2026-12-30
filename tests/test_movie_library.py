@@ -275,6 +275,91 @@ class TestMovieDatabase(unittest.TestCase):
             finally:
                 db.close()
 
+    def test_tmdb_fields_are_persisted_and_returned(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            db = MovieDatabase(Path(tmp) / "library.db")
+            try:
+                show = _show("watchmode:tmdb-101")
+                show.update({
+                    "tmdbId": 101,
+                    "imdbId": "tt0000101",
+                    "releaseDate": "2024-05-01",
+                    "status": "Released",
+                    "originalLanguage": "en",
+                    "spokenLanguages": [{"iso_639_1": "en", "name": "English"}],
+                    "voteAverage": 7.8,
+                    "voteCount": 1200,
+                    "episodeRuntime": [],
+                    "posters": [{"file_path": "/poster.jpg", "url": "https://image.test/poster.jpg"}],
+                    "videos": [{"site": "YouTube", "key": "abc", "type": "Trailer"}],
+                    "ageRatings": [{"country": "RO", "releases": [{"certification": "AP-12"}]}],
+                    "seasons": [],
+                    "tmdbMetadataCheckedAt": "2026-12-31T00:00:00Z",
+                    "tmdbProviderLink": "https://www.themoviedb.org/movie/101/watch",
+                    "tmdbProviderCategories": {"flatrate": [{"provider_id": 8, "provider_name": "Netflix"}]},
+                    "tmdbProviderAvailabilityCheckedAt": "2026-12-31T00:00:00Z",
+                    "providerAvailabilityFetched": True,
+                    "streamingOptions": {"ro": [{
+                        "service": {"id": "8", "name": "Netflix", "logo": "https://image.test/netflix.png"},
+                        "type": "sub", "category": "flatrate", "link": "https://www.themoviedb.org/movie/101/watch",
+                    }]},
+                })
+                db.refresh_country("ro", ["netflix"], [show])
+                rows, total = db.search_shows(country="ro")
+                self.assertEqual(total, 1)
+                row = rows[0]
+                self.assertEqual(row["tmdb_id"], 101)
+                self.assertEqual(row["imdb_id"], "tt0000101")
+                self.assertEqual(row["release_date"], "2024-05-01")
+                self.assertEqual(row["status"], "Released")
+                self.assertEqual(row["vote_average"], 7.8)
+                self.assertEqual(row["vote_count"], 1200)
+                self.assertEqual(__import__("json").loads(row["posters_json"])[0]["url"],
+                                 "https://image.test/poster.jpg")
+                self.assertEqual(__import__("json").loads(row["seasons_json"]), [])
+                self.assertEqual(row["tmdb_provider_link"], "https://www.themoviedb.org/movie/101/watch")
+                self.assertTrue(row["tmdb_provider_availability_checked_at"])
+                self.assertEqual(__import__("json").loads(row["streaming_options_json"])["ro"][0]["service"]["name"],
+                                 "Netflix")
+                state = db.get_tmdb_refresh_state(["watchmode:tmdb-101"])
+                self.assertEqual(state["watchmode:tmdb-101"]["tmdb_id"], 101)
+                self.assertEqual(state["watchmode:tmdb-101"]["imdb_id"], "tt0000101")
+            finally:
+                db.close()
+
+    def test_cached_tmdb_title_and_artwork_survive_watchmode_list_only_refresh(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            db = MovieDatabase(Path(tmp) / "library.db")
+            try:
+                enriched = _show("watchmode:cached", title="TMDB localized title")
+                enriched.update({
+                    "originalTitle": "Original title",
+                    "overview": "TMDB plot",
+                    "imageSet": {
+                        "verticalPoster": "https://image.test/tmdb-poster.jpg",
+                        "horizontalPoster": "https://image.test/tmdb-backdrop.jpg",
+                    },
+                    "genres": [{"id": 18, "name": "Drama"}],
+                    "tmdbId": 123,
+                    "tmdbMetadataCheckedAt": "2026-12-30T00:00:00Z",
+                })
+                db.refresh_country("ro", ["netflix"], [enriched])
+
+                list_only = _show("watchmode:cached", title="Watchmode list title")
+                list_only["imageSet"] = {"verticalPoster": None, "horizontalPoster": None}
+                list_only["genres"] = []
+                db.refresh_country("ro", ["netflix"], [list_only])
+
+                rows, _ = db.search_shows(country="ro")
+                row = rows[0]
+                self.assertEqual(row["title"], "TMDB localized title")
+                self.assertEqual(row["overview"], "TMDB plot")
+                self.assertEqual(__import__("json").loads(row["image_set_json"])["verticalPoster"],
+                                 "https://image.test/tmdb-poster.jpg")
+                self.assertEqual(__import__("json").loads(row["genres_json"])[0]["name"], "Drama")
+            finally:
+                db.close()
+
     def test_global_seen_and_personal_like_are_separate(self):
         with tempfile.TemporaryDirectory() as tmp:
             db = MovieDatabase(Path(tmp) / "library.db")
