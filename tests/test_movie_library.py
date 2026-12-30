@@ -327,6 +327,39 @@ class TestMovieDatabase(unittest.TestCase):
             finally:
                 db.close()
 
+    def test_cached_tmdb_title_and_artwork_survive_watchmode_list_only_refresh(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            db = MovieDatabase(Path(tmp) / "library.db")
+            try:
+                enriched = _show("watchmode:cached", title="TMDB localized title")
+                enriched.update({
+                    "originalTitle": "Original title",
+                    "overview": "TMDB plot",
+                    "imageSet": {
+                        "verticalPoster": "https://image.test/tmdb-poster.jpg",
+                        "horizontalPoster": "https://image.test/tmdb-backdrop.jpg",
+                    },
+                    "genres": [{"id": 18, "name": "Drama"}],
+                    "tmdbId": 123,
+                    "tmdbMetadataCheckedAt": "2026-12-30T00:00:00Z",
+                })
+                db.refresh_country("ro", ["netflix"], [enriched])
+
+                list_only = _show("watchmode:cached", title="Watchmode list title")
+                list_only["imageSet"] = {"verticalPoster": None, "horizontalPoster": None}
+                list_only["genres"] = []
+                db.refresh_country("ro", ["netflix"], [list_only])
+
+                rows, _ = db.search_shows(country="ro")
+                row = rows[0]
+                self.assertEqual(row["title"], "TMDB localized title")
+                self.assertEqual(row["overview"], "TMDB plot")
+                self.assertEqual(__import__("json").loads(row["image_set_json"])["verticalPoster"],
+                                 "https://image.test/tmdb-poster.jpg")
+                self.assertEqual(__import__("json").loads(row["genres_json"])[0]["name"], "Drama")
+            finally:
+                db.close()
+
     def test_global_seen_and_personal_like_are_separate(self):
         with tempfile.TemporaryDirectory() as tmp:
             db = MovieDatabase(Path(tmp) / "library.db")
