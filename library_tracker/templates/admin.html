@@ -1,8 +1,38 @@
 {% extends "base.html" %}
 {% block title %}Admin diagnostics — LibraryTracker{% endblock %}
+{% block head_extra %}
+  <style>
+    .admin-grid{display:grid;grid-template-columns:1fr;gap:20px;max-width:1200px;margin:26px auto}
+    .admin-panel{background:var(--card-bg,rgba(255,255,255,.025));border:1px solid var(--border-color,#333);border-radius:14px;padding:20px;min-width:0}
+    .admin-panel h1,.admin-panel h2{margin-top:0}
+    .admin-panel textarea{width:100%;min-height:130px;resize:vertical;font:13px/1.5 ui-monospace,SFMono-Regular,Consolas,monospace}
+    .admin-panel .input{width:100%}
+    .admin-actions{display:flex;flex-wrap:wrap;gap:10px;margin-top:12px}
+    .admin-output{margin-top:16px;max-height:520px;overflow:auto;border:1px solid var(--border-color,#333);border-radius:9px;padding:12px}
+    .admin-output pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:0;font:12px/1.5 ui-monospace,SFMono-Regular,Consolas,monospace}
+    .admin-table-wrap{overflow:auto;max-height:420px}
+    .admin-table{border-collapse:collapse;width:100%;font-size:12px}
+    .admin-table th,.admin-table td{border-bottom:1px solid var(--border-color,#333);padding:8px;text-align:left;white-space:nowrap;max-width:360px;overflow:hidden;text-overflow:ellipsis}
+    .admin-table th{position:sticky;top:0;background:var(--card-bg,#20242b)}
+    .admin-help{font-size:13px;color:var(--muted-color,#999);line-height:1.5}
+    .admin-status{font-size:13px;margin-top:10px;min-height:18px}
+    @media(min-width:900px){.admin-grid{grid-template-columns:1fr 1fr}}
+  </style>
+{% endblock %}
 {% block content %}
 <main class="page-shell">
-    <div class="admin-grid">
+    <section class="admin-panel" style="max-width:1200px;margin:26px auto 0">
+    <h1>Refresh settings</h1>
+    <p class="admin-help">These switches apply to both automatic and manual refreshes. Changes are saved and remain in effect across sessions and restarts.</p>
+    <div style="display:grid;gap:14px;max-width:620px">
+      <label class="check-item"><input type="checkbox" id="refresh-movies-toggle" {% if refresh_settings.movies %}checked{% endif %}><span>Refresh Movies</span></label>
+      <p class="admin-help">Last Movies Refresh: <strong id="last-movies-refresh">{{ last_movies_refresh_at or 'Never' }}</strong></p>
+      <label class="check-item"><input type="checkbox" id="refresh-games-toggle" {% if refresh_settings.games %}checked{% endif %}><span>Refresh Games</span></label>
+      <p class="admin-help">Last Games Refresh: <strong id="last-games-refresh">{{ last_games_refresh_at or 'Never' }}</strong></p>
+      <div class="admin-actions"><button type="button" class="btn btn-primary" id="save-refresh-settings">Save settings</button><span class="admin-status" id="refresh-settings-status" role="status"></span></div>
+    </div>
+  </section>
+  <div class="admin-grid">
       <section class="admin-panel">
         <h1>Database query</h1>
         <p class="admin-help">Run read-only SQLite SELECT, WITH, or EXPLAIN queries against the application database. Results are limited to 10,000 rows. Use a LIMIT clause for large tables.</p>
