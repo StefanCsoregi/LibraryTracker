@@ -146,8 +146,6 @@ class TMDBClient:
         found = self._get_json(f"/find/{imdb_id.strip()}", {"external_source": "imdb_id"})
         key = "movie_results" if show.get("showType") == "movie" else "tv_results"
         results = found.get(key) or []
-        if not results:
-            results = found.get("movie_results") or found.get("tv_results") or []
         if not results or not isinstance(results[0], dict) or not results[0].get("id"):
             return None
         return int(results[0]["id"])
