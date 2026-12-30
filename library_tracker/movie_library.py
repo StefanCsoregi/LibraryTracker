@@ -527,8 +527,8 @@ class MovieDatabase:
                 """, (show_id, country, json.dumps(catalogs), now))
         return added, updated
 
-    def get_tmdb_refresh_state(self, show_ids: list[str]) -> dict[str, dict[str, Any]]:
-        """Return cached TMDB IDs and enrichment timestamps for a set of shows."""
+    def get_tmdb_identifiers(self, show_ids: list[str]) -> dict[str, dict[str, Any]]:
+        """Return locally stored TMDB and IMDb IDs for a set of shows."""
         result: dict[str, dict[str, Any]] = {}
         for offset in range(0, len(show_ids), 500):
             batch = show_ids[offset:offset + 500]
@@ -536,8 +536,7 @@ class MovieDatabase:
                 continue
             placeholders = ",".join("?" for _ in batch)
             rows = self.conn.execute(
-                f"SELECT show_id, tmdb_id, imdb_id, tmdb_metadata_checked_at, "
-                f"tmdb_provider_availability_checked_at FROM shows WHERE show_id IN ({placeholders})",
+                f"SELECT show_id, tmdb_id, imdb_id FROM shows WHERE show_id IN ({placeholders})",
                 batch,
             ).fetchall()
             for row in rows:
