@@ -446,6 +446,7 @@ def create_app(
             database_path=str(app_config.database.path),
             movie_api_base_url=app_config.movie_api.base_url,
             refresh_settings=db.get_refresh_settings(),
+            watchmode_details_enabled=db.get_watchmode_details_enabled(),
             last_movies_refresh_at=db.get_last_movies_refresh_at(),
             last_games_refresh_at=db.get_last_games_refresh_at(),
         )
@@ -462,7 +463,15 @@ def create_app(
             return jsonify({"error": "Both movies and games must be boolean values."}), 400
         db = get_db()
         db.set_refresh_settings(movies=movies_enabled, games=games_enabled)
-        return jsonify({"settings": db.get_refresh_settings()})
+        watchmode_details = payload.get("watchmode_details")
+        if watchmode_details is not None:
+            if not isinstance(watchmode_details, bool):
+                return jsonify({"error": "watchmode_details must be a boolean value."}), 400
+            db.set_watchmode_details_enabled(watchmode_details)
+        return jsonify({
+            "settings": db.get_refresh_settings(),
+            "watchmode_details": db.get_watchmode_details_enabled(),
+        })
 
     @app.post("/api/admin/database-query")
     @admin_required
