@@ -371,6 +371,7 @@ class TestWebApp(unittest.TestCase):
         self.assertIn(b'id="refresh-movies-toggle" checked', page.data)
         self.assertIn(b'id="refresh-games-toggle" checked', page.data)
         self.assertIn(b'id="watchmode-details-toggle" checked', page.data)
+        self.assertIn(b'id="watchmode-sources-toggle" checked', page.data)
         self.assertEqual(page.data.count(b'<header class="site-header">'), 1)
 
         response = self.client.post(
@@ -383,14 +384,16 @@ class TestWebApp(unittest.TestCase):
         self.assertTrue(response.get_json()["watchmode_details"])
         response = self.client.post(
             "/api/admin/refresh-settings",
-            json={"movies": False, "games": True, "watchmode_details": False},
+            json={"movies": False, "games": True, "watchmode_details": False, "watchmode_sources": False},
             headers={"X-CSRF-Token": csrf},
         )
         self.assertEqual(response.status_code, 200)
         self.assertFalse(response.get_json()["watchmode_details"])
+        self.assertFalse(response.get_json()["watchmode_sources"])
         with GameDatabase(self.db_path) as db:
             self.assertEqual(db.get_refresh_settings(), {"movies": False, "games": True})
             self.assertFalse(db.get_watchmode_details_enabled())
+            self.assertFalse(db.get_watchmode_sources_enabled())
 
         self.client.post("/logout", data={"csrf_token": csrf})
         reader_csrf = self._login("reader", "reader-test-password")
