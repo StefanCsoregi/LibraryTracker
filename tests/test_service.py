@@ -33,7 +33,7 @@ class _FakeClient:
 
 
 class _FakeMovieDatabase:
-    def get_tmdb_refresh_state(self, show_ids):
+    def get_tmdb_identifiers(self, show_ids):
         return {
             "watchmode:existing": {
                 "tmdb_id": 202,
