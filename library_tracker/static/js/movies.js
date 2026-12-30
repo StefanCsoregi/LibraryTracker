@@ -61,6 +61,14 @@
       const status = document.createElement("span");
       status.className = "show-status" + (show.is_available ? "" : " off");
       status.textContent = show.is_available ? "Available" : "Unavailable";
+      const services = document.createElement("p");
+      services.className = "results-meta";
+      const streaming = show.streaming_options || {};
+      const countryOptions = streaming[show.country] || Object.values(streaming).flat();
+      const names = [...new Set((Array.isArray(countryOptions) ? countryOptions : [])
+        .map(option => option && option.service && (option.service.name || option.service.id))
+        .filter(Boolean))];
+      services.textContent = names.length ? "Watch on: " + names.join(", ") : "Streaming options unavailable.";
       const overview = document.createElement("p");
       overview.textContent = show.overview || "No description available.";
       const actions = document.createElement("div");
@@ -76,7 +84,7 @@
         button.setAttribute("aria-pressed", current.has(action) ? "true" : "false");
         actions.append(button);
       }
-      body.append(title, meta, status, overview, actions);
+      body.append(title, meta, status, services, overview, actions);
       card.append(poster, body);
       list.append(card);
     }
