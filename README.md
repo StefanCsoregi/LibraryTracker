@@ -8,6 +8,11 @@ Built to run reliably on an **Oracle Cloud Always Free Linux VM** (ARM64 Ampere 
 
 ## Features
 
+- **Movies & series library:** imports Movie of the Night streaming availability before the Nintendo catalogue refresh. Configure countries and streaming catalogs in `movie_of_the_night`; store the API key in OCI Vault and set `LIBRARY_TRACKER_MOVIE_API_SECRET_OCID`.
+- **Country-aware availability:** movie and series availability is tracked independently per configured country. A country is reconciled only after every API cursor page completes successfully.
+- **Library actions:** global `Seen` and `Bought` states, plus per-user `Like`, `Dislike`, `Neutral`, and `Save for later` actions for streaming shows.
+
+
 ### Store Aggregation & Scheduler
 - **Paginated catalog sync**: Fetches games and DLC from `https://searching.nintendo-europe.com/en/select?q=*&fq=type::GAME%20OR%20type:DLC&start=<start>&rows=<rows>` (0-indexed Solr pagination).
 - **Rich metadata**: Stores title, artwork, store URL, `system_names_txt` (including `Nintendo Switch 2`), `pretty_date_s`, `date_from`, `game_category`, `product_catalog_description_s`, `publisher`, `age_rating_value`, `coop_play_b`, `players_from_system_i` / `players_to_system_i`, `players_from_local_i` / `players_to_local_i`, `players_from_online_i` / `players_to_online_i`, and `demo_availability`.
