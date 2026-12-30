@@ -253,7 +253,7 @@ class TestMovieDatabase(unittest.TestCase):
                 self.assertTrue(row["tmdb_provider_availability_checked_at"])
                 self.assertEqual(__import__("json").loads(row["streaming_options_json"])["ro"][0]["service"]["name"],
                                  "Netflix")
-                state = db.get_tmdb_refresh_state(["watchmode:tmdb-101"])
+                state = db.get_tmdb_identifiers(["watchmode:tmdb-101"])
                 self.assertEqual(state["watchmode:tmdb-101"]["tmdb_id"], 101)
                 self.assertEqual(state["watchmode:tmdb-101"]["imdb_id"], "tt0000101")
             finally:
