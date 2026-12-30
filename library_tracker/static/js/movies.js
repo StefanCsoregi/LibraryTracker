@@ -14,7 +14,7 @@
   let page = 1;
   let totalPages = 1;
 
-  const actionNames = ["Seen", "Bought", "Like", "Dislike", "Neutral", "Save for later"];
+  let actionTypes = [];
 
   function posterUrl(imageSet) {
     if (!imageSet || typeof imageSet !== "object") return "";
@@ -75,7 +75,8 @@
       const actions = document.createElement("div");
       actions.className = "show-actions";
       const current = new Set((show.actions || []).map(x => x.action));
-      for (const action of actionNames) {
+      for (const definition of actionTypes) {
+        const action = definition.action;
         const button = document.createElement("button");
         button.type = "button";
         button.className = "show-action" + (current.has(action) ? " active" : "");
@@ -105,6 +106,24 @@
       const response = await fetch("/api/shows?" + params.toString(), { headers: { Accept: "application/json" } });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || "Unable to load streaming library.");
+      actionTypes = data.action_types || [];
+      const selectedAction = actionSelect.value;
+      actionSelect.replaceChildren();
+      const allOption = document.createElement("option");
+      allOption.value = "";
+      allOption.textContent = "All actions";
+      actionSelect.append(allOption);
+      const noneOption = document.createElement("option");
+      noneOption.value = "none";
+      noneOption.textContent = "No action";
+      actionSelect.append(noneOption);
+      for (const definition of actionTypes) {
+        const option = document.createElement("option");
+        option.value = definition.action;
+        option.textContent = definition.action + (definition.scope === "global" ? " · global" : " · personal");
+        actionSelect.append(option);
+      }
+      actionSelect.value = selectedAction;
       renderShows(data.shows || []);
       totalPages = Math.max(1, Math.ceil((data.total || 0) / (data.page_size || boot.pageSize || 30)));
       count.textContent = (data.total || 0) + " movies and series";
