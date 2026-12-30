@@ -216,8 +216,9 @@ class WatchmodeClient:
         providers: Iterable[str],
         *,
         include_details: bool = True,
+        include_sources: bool = True,
     ) -> list[dict[str, Any]]:
-        """Fetch matching titles and sources; optionally enrich each title via details."""
+        """Fetch list titles and optionally retrieve per-title details and sources."""
         source_ids, matched_providers = self._resolve_provider_ids(country, providers)
         title_records: dict[int, dict[str, Any]] = {}
         for page in self.iter_country_title_pages(country, source_ids):
@@ -230,18 +231,20 @@ class WatchmodeClient:
         selected_ids = set(source_ids)
         for index, (title_id, listed_title) in enumerate(title_records.items()):
             if include_details:
+                detail_params = {"regions": country.upper()}
+                if include_sources:
+                    detail_params["append_to_response"] = "sources"
                 title_data = self._get_json(
                     f"/title/{title_id}/details/",
-                    {"append_to_response": "sources", "regions": country.upper()},
+                    detail_params,
                 )
                 if not isinstance(title_data, dict) or not isinstance(title_data.get("title"), str):
                     raise MovieApiError(f"Watchmode returned incomplete details for title {title_id}.")
-                source_rows = title_data.get("sources")
-                if not isinstance(source_rows, list):
+                source_rows = title_data.get("sources") if include_sources else []
+                if include_sources and not isinstance(source_rows, list):
                     raise MovieApiError(f"Watchmode details for title {title_id} are missing appended sources.")
-            else:
-                # The list endpoint is intentionally lightweight. Fetch only the source
-                # rows, avoiding the more expensive metadata/details endpoint entirely.
+            elif include_sources:
+                # Sources can be queried independently of title metadata.
                 source_rows = self._get_json(
                     f"/title/{title_id}/sources/",
                     {"regions": country.upper()},
@@ -249,30 +252,35 @@ class WatchmodeClient:
                 if not isinstance(source_rows, list):
                     raise MovieApiError(f"Watchmode returned invalid sources for title {title_id}.")
                 title_data = listed_title
+            else:
+                # No per-title calls: retain only the data supplied by List Titles.
+                source_rows = []
+                title_data = listed_title
 
             options: list[dict[str, Any]] = []
-            for source in source_rows:
-                if not isinstance(source, dict):
-                    continue
-                source_id = source.get("source_id")
-                source_region = source.get("region")
-                if source_id not in selected_ids:
-                    continue
-                if source_region and str(source_region).upper() != country.upper():
-                    continue
-                options.append({
-                    "service": {
-                        "id": str(source_id),
-                        "name": str(source.get("name") or source_id),
-                    },
-                    "type": source.get("type"),
-                    "link": source.get("web_url"),
-                })
-            if not options:
-                raise MovieApiError(
-                    f"Watchmode title {title_id} was listed for the selected providers in {country.upper()} "
-                    "but its sources response contained no matching regional sources."
-                )
+            if include_sources:
+                for source in source_rows:
+                    if not isinstance(source, dict):
+                        continue
+                    source_id = source.get("source_id")
+                    source_region = source.get("region")
+                    if source_id not in selected_ids:
+                        continue
+                    if source_region and str(source_region).upper() != country.upper():
+                        continue
+                    options.append({
+                        "service": {
+                            "id": str(source_id),
+                            "name": str(source.get("name") or source_id),
+                        },
+                        "type": source.get("type"),
+                        "link": source.get("web_url"),
+                    })
+                if not options:
+                    raise MovieApiError(
+                        f"Watchmode title {title_id} was listed for the selected providers in {country.upper()} "
+                        "but its sources response contained no matching regional sources."
+                    )
 
             title_type = str(title_data.get("type") or listed_title.get("type") or "")
             show_type = "movie" if title_type in {"movie", "tv_movie", "short_film"} else "series"

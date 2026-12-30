@@ -152,6 +152,28 @@ class TestWatchmodeClient(unittest.TestCase):
         self.assertEqual(session.calls[2][1], {"regions": "RO"})
         self.assertFalse(any("/details/" in url for url, _ in session.calls))
 
+    def test_skips_all_per_title_requests_when_details_and_sources_disabled(self):
+        session = _Session([
+            _Response([{"id": 1, "name": "Netflix", "regions": ["RO"]}]),
+            _Response({
+                "titles": [
+                    {"id": 101, "title": "List Only Movie", "type": "movie", "year": 2024}
+                ],
+                "page": 1, "total_results": 1, "total_pages": 1,
+            }),
+        ])
+        client = WatchmodeClient("test-key", session=session, request_delay=0)
+        shows = client.fetch_country_shows(
+            "ro", ["netflix"], include_details=False, include_sources=False
+        )
+
+        self.assertEqual(len(shows), 1)
+        self.assertEqual(shows[0]["title"], "List Only Movie")
+        self.assertEqual(shows[0]["streamingOptions"], {"ro": []})
+        self.assertIsNone(shows[0]["watchmodeDetails"])
+        self.assertEqual(len(session.calls), 2)
+        self.assertFalse(any("/details/" in url or "/sources/" in url for url, _ in session.calls))
+
     def test_missing_provider_matches_fail_before_catalogue_is_reconciled(self):
         session = _Session([_Response([{"id": 1, "name": "Netflix", "regions": ["RO"]}])])
         client = WatchmodeClient("test-key", session=session, request_delay=0)

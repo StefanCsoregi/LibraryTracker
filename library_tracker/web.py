@@ -447,6 +447,7 @@ def create_app(
             movie_api_base_url=app_config.movie_api.base_url,
             refresh_settings=db.get_refresh_settings(),
             watchmode_details_enabled=db.get_watchmode_details_enabled(),
+            watchmode_sources_enabled=db.get_watchmode_sources_enabled(),
             last_movies_refresh_at=db.get_last_movies_refresh_at(),
             last_games_refresh_at=db.get_last_games_refresh_at(),
         )
@@ -462,15 +463,21 @@ def create_app(
         if not isinstance(movies_enabled, bool) or not isinstance(games_enabled, bool):
             return jsonify({"error": "Both movies and games must be boolean values."}), 400
         watchmode_details = payload.get("watchmode_details")
+        watchmode_sources = payload.get("watchmode_sources")
         if watchmode_details is not None and not isinstance(watchmode_details, bool):
             return jsonify({"error": "watchmode_details must be a boolean value."}), 400
+        if watchmode_sources is not None and not isinstance(watchmode_sources, bool):
+            return jsonify({"error": "watchmode_sources must be a boolean value."}), 400
         db = get_db()
         db.set_refresh_settings(movies=movies_enabled, games=games_enabled)
         if watchmode_details is not None:
             db.set_watchmode_details_enabled(watchmode_details)
+        if watchmode_sources is not None:
+            db.set_watchmode_sources_enabled(watchmode_sources)
         return jsonify({
             "settings": db.get_refresh_settings(),
             "watchmode_details": db.get_watchmode_details_enabled(),
+            "watchmode_sources": db.get_watchmode_sources_enabled(),
         })
 
     @app.post("/api/admin/database-query")
