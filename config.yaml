@@ -11,8 +11,6 @@ schedule:
   refresh_times:
     - name: "Refresh 1"
       time: "04:00" # 4 AM
-    - name: "Refresh 2"
-      time: "16:00" # 4 PM
 
   # Run an immediate initial sync when the daemon starts if the database has 0 games.
   run_on_startup_if_empty: true
