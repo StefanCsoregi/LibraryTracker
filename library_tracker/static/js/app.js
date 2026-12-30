@@ -158,15 +158,16 @@
     if (!iso) return 'Never';
     const dt = new Date(iso);
     if (Number.isNaN(dt.getTime())) return iso;
-    return dt.toLocaleString('ro-RO', {
-      year: 'numeric',
-      month: 'short',
+    const parts = new Intl.DateTimeFormat('en-GB', {
+      timeZone: 'Europe/Bucharest',
       day: '2-digit',
+      month: 'short',
       hour: '2-digit',
       minute: '2-digit',
-      timeZone: 'Europe/Bucharest',
-      timeZoneName: 'short',
-    });
+      hourCycle: 'h23',
+    }).formatToParts(dt);
+    const part = (type) => parts.find((item) => item.type === type)?.value || '';
+    return `${part('day')} ${part('month')} ${part('hour')}:${part('minute')}`;
   }
 
   function formatShortDate(iso) {
@@ -752,7 +753,7 @@
 
       const data = await resp.json();
       currentPage = data.page;
-      updateLastRefreshDisplay(data.last_refresh_at);
+      updateLastRefreshDisplay(data.last_games_refresh_at);
       updateUnreadBadge(data.unread_errors);
 
       const startIdx = data.total === 0 ? 0 : (data.page - 1) * data.page_size + 1;
