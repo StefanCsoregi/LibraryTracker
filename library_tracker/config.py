@@ -291,7 +291,7 @@ def load_config(path: str | Path = "config.yaml") -> AppConfig:
         user_agent=str(raw_api.get("user_agent", StoreApiConfig.user_agent)).strip(),
     )
 
-    # Movie of the Night (movies and series)
+    # Watchmode (movies and series)
     raw_movie = data.get("watchmode") or data.get("movie_of_the_night") or {}
     import os
     movie_secret_ocid = (
