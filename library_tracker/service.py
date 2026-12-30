@@ -124,6 +124,7 @@ def run_refresh(
                         "movie_of_the_night.api_key_secret_ocid or "
                         "LIBRARY_TRACKER_MOVIE_API_SECRET_OCID."
                     )
+                    movie_refresh_success = False
                     errors.append(msg)
                     database.record_refresh_error(
                         run_id=stats.run_id, stage="movie_of_the_night",
