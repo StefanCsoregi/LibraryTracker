@@ -30,7 +30,7 @@ def _enrich_country_shows_with_tmdb(
     shows: list[dict],
 ) -> list[str]:
     """Fetch full metadata for newly added shows and availability for every show."""
-    cached = movie_db.get_tmdb_refresh_state([str(show["id"]) for show in shows])
+    cached = movie_db.get_tmdb_identifiers([str(show["id"]) for show in shows])
     errors: list[str] = []
     for show in shows:
         show_id = str(show["id"])
