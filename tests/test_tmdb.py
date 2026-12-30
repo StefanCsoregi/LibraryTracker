@@ -146,6 +146,32 @@ class TestTMDBClient(unittest.TestCase):
         self.assertTrue(session.calls[1][0].endswith("/tv/202"))
         self.assertTrue(session.calls[2][0].endswith("/tv/202/watch/providers"))
 
+    def test_existing_title_refreshes_providers_without_fetching_metadata(self):
+        providers = {
+            "results": {
+                "RO": {
+                    "link": "https://www.themoviedb.org/movie/101/watch",
+                    "flatrate": [{"provider_id": 8, "provider_name": "Netflix", "logo_path": "/netflix.png"}],
+                    "free": [], "ads": [], "rent": [], "buy": [],
+                }
+            }
+        }
+        session = _Session([_Response(providers)])
+        client = TMDBClient("test-token", session=session, request_delay=0)
+        result = client.enrich_show(
+            {"showType": "movie", "title": "Existing Movie", "tmdbId": 101},
+            country="RO",
+            include_metadata=False,
+            include_providers=True,
+        )
+
+        self.assertEqual(len(session.calls), 1)
+        self.assertTrue(session.calls[0][0].endswith("/movie/101/watch/providers"))
+        self.assertNotIn("title", result)
+        self.assertNotIn("overview", result)
+        self.assertEqual(result["streamingOptions"]["ro"][0]["service"]["name"], "Netflix")
+        self.assertTrue(result["tmdbProviderAvailabilityCheckedAt"])
+
     def test_missing_tmdb_match_is_marked_checked_without_clearing_existing_providers(self):
         session = _Session([_Response({"movie_results": [], "tv_results": []})])
         client = TMDBClient("test-token", session=session, request_delay=0)
