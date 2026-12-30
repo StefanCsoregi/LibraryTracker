@@ -446,15 +446,26 @@ class MovieDatabase:
                     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     ON CONFLICT(show_id) DO UPDATE SET
                         show_type=excluded.show_type,
-                        title=shows.title,
-                        original_title=shows.original_title,
-                        overview=shows.overview,
-                        release_year=shows.release_year,
-                        first_air_year=shows.first_air_year,
-                        last_air_year=shows.last_air_year,
-                        runtime=shows.runtime,
-                        genres_json=shows.genres_json,
-                        image_set_json=shows.image_set_json,
+                        title=CASE WHEN excluded.tmdb_metadata_checked_at IS NOT NULL OR shows.tmdb_metadata_checked_at IS NULL
+                                   THEN excluded.title ELSE shows.title END,
+                        original_title=CASE WHEN excluded.tmdb_metadata_checked_at IS NOT NULL OR shows.tmdb_metadata_checked_at IS NULL
+                                            THEN COALESCE(excluded.original_title, shows.original_title) ELSE shows.original_title END,
+                        overview=CASE WHEN excluded.tmdb_metadata_checked_at IS NOT NULL OR shows.tmdb_metadata_checked_at IS NULL
+                                      THEN COALESCE(excluded.overview, shows.overview) ELSE shows.overview END,
+                        release_year=CASE WHEN excluded.tmdb_metadata_checked_at IS NOT NULL OR shows.tmdb_metadata_checked_at IS NULL
+                                          THEN COALESCE(excluded.release_year, shows.release_year) ELSE shows.release_year END,
+                        first_air_year=CASE WHEN excluded.tmdb_metadata_checked_at IS NOT NULL OR shows.tmdb_metadata_checked_at IS NULL
+                                            THEN COALESCE(excluded.first_air_year, shows.first_air_year) ELSE shows.first_air_year END,
+                        last_air_year=CASE WHEN excluded.tmdb_metadata_checked_at IS NOT NULL OR shows.tmdb_metadata_checked_at IS NULL
+                                           THEN COALESCE(excluded.last_air_year, shows.last_air_year) ELSE shows.last_air_year END,
+                        runtime=CASE WHEN excluded.tmdb_metadata_checked_at IS NOT NULL OR shows.tmdb_metadata_checked_at IS NULL
+                                     THEN COALESCE(excluded.runtime, shows.runtime) ELSE shows.runtime END,
+                        genres_json=CASE WHEN (excluded.tmdb_metadata_checked_at IS NOT NULL OR shows.tmdb_metadata_checked_at IS NULL)
+                                              AND excluded.genres_json != '[]'
+                                         THEN excluded.genres_json ELSE shows.genres_json END,
+                        image_set_json=CASE WHEN (excluded.tmdb_metadata_checked_at IS NOT NULL OR shows.tmdb_metadata_checked_at IS NULL)
+                                                 AND excluded.image_set_json != '{}'
+                                            THEN excluded.image_set_json ELSE shows.image_set_json END,
                         streaming_options_json=CASE WHEN ? THEN excluded.streaming_options_json ELSE shows.streaming_options_json END,
                         raw_json=excluded.raw_json,
                         tmdb_id=COALESCE(excluded.tmdb_id, shows.tmdb_id),
