@@ -80,7 +80,7 @@ class TMDBClient:
         timeout: int = 30,
         max_retries: int = 3,
         retry_backoff: float = 1.0,
-        request_delay: float = 0.05,
+        request_delay: float = 0.1,
         session: requests.Session | None = None,
     ) -> None:
         if not access_token.strip():
