@@ -124,6 +124,10 @@ class TestMovieDatabase(unittest.TestCase):
                 bob_actions = {item["action"] for item in __import__("json").loads(bob[0]["actions_json"])}
                 self.assertEqual(alice_actions, {"Seen", "Like"})
                 self.assertEqual(bob_actions, {"Seen"})
+                alice_liked, alice_total = db.search_shows(country="ro", user_id="alice", action="Like")
+                bob_liked, bob_total = db.search_shows(country="ro", user_id="bob", action="Like")
+                self.assertEqual((len(alice_liked), alice_total), (1, 1))
+                self.assertEqual((len(bob_liked), bob_total), (0, 0))
             finally:
                 db.close()
 
