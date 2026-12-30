@@ -3,6 +3,10 @@
 from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
+import csv
+import io
+import sqlite3
+from urllib.parse import parse_qsl, urlsplit
 from functools import wraps
 import hmac
 import json
@@ -421,6 +425,125 @@ def create_app(
             return view(*args, **kwargs)
 
         return wrapped
+
+    @app.get("/admin")
+    @login_required(None)
+    def admin_page() -> str:
+        if not session.get("is_admin"):
+            return render_not_found()
+        db = get_db()
+        stats = db.get_stats()
+        return render_template(
+            "admin.html",
+            username=session.get("username", ""),
+            is_admin=True,
+            user_areas=session.get("areas", []),
+            csrf_token=_ensure_csrf_token(),
+            last_refresh_at=stats["last_refresh_at"],
+            last_refresh_status=stats["last_refresh_status"],
+            unread_errors=stats["unread_errors"],
+            active_nav="admin",
+            database_path=str(app_config.database.path),
+            movie_api_base_url=app_config.movie_api.base_url,
+        )
+
+    @app.post("/api/admin/database-query")
+    @admin_required
+    def api_admin_database_query() -> Any:
+        if not _validate_csrf():
+            return jsonify({"error": "Invalid CSRF token."}), 403
+        payload = request.get_json(silent=True) or {}
+        query = str(payload.get("query") or "").strip()
+        if not query:
+            return jsonify({"error": "Enter a SQL query."}), 400
+        # The connection is opened read-only and query_only is also enabled as
+        # defence in depth. SQLite permits a single statement per execute().
+        first_token = query.lstrip().split(None, 1)[0].rstrip(";").upper()
+        if first_token not in {"SELECT", "WITH", "EXPLAIN"}:
+            return jsonify({"error": "Only read-only SELECT, WITH, and EXPLAIN queries are allowed."}), 400
+        connection = None
+        try:
+            db_uri = app_config.database.path.resolve().as_uri() + "?mode=ro"
+            connection = sqlite3.connect(db_uri, uri=True, timeout=10)
+            connection.row_factory = sqlite3.Row
+            connection.execute("PRAGMA query_only = ON")
+            cursor = connection.execute(query)
+            columns = [item[0] for item in (cursor.description or [])]
+            if not columns:
+                return jsonify({"error": "The query did not return a result set."}), 400
+            rows = cursor.fetchmany(10001)
+            if len(rows) > 10000:
+                return jsonify({"error": "Query returned more than 10,000 rows. Add a LIMIT clause and try again."}), 413
+            if request.headers.get("Accept", "").startswith("text/csv"):
+                output = io.StringIO(newline="")
+                writer = csv.writer(output)
+                writer.writerow(columns)
+                for row in rows:
+                    values = []
+                    for value in row:
+                        if isinstance(value, str) and value.startswith(("=", "+", "-", "@", "\t", "\r")):
+                            value = "'" + value
+                        values.append(value)
+                    writer.writerow(values)
+                response = Response(output.getvalue(), mimetype="text/csv; charset=utf-8")
+                response.headers["Content-Disposition"] = 'attachment; filename="library-tracker-query.csv"'
+                response.headers["Cache-Control"] = "no-store"
+                return response
+            return jsonify({
+                "columns": columns,
+                "rows": [list(row) for row in rows],
+                "row_count": len(rows),
+                "max_rows": 10000,
+            })
+        except sqlite3.Error as exc:
+            return jsonify({"error": f"SQLite error: {exc}"}), 400
+        finally:
+            if connection is not None:
+                connection.close()
+
+    @app.post("/api/admin/movie-api-query")
+    @admin_required
+    def api_admin_movie_api_query() -> Any:
+        if not _validate_csrf():
+            return jsonify({"error": "Invalid CSRF token."}), 403
+        payload = request.get_json(silent=True) or {}
+        endpoint = str(payload.get("endpoint") or "").strip()
+        if not endpoint:
+            return jsonify({"error": "Enter an API endpoint path."}), 400
+        parsed = urlsplit(endpoint)
+        path = parsed.path
+        if parsed.scheme or parsed.netloc or not path.startswith("/") or path.startswith("//") or ".." in path.split("/") or "\\\\" in path:
+            return jsonify({"error": "Use a relative API path on the configured Movie of the Night API host."}), 400
+        if not all(part and all(ch.isalnum() or ch in "_-" for ch in part) for part in path.strip("/").split("/")):
+            return jsonify({"error": "The endpoint path contains unsupported characters."}), 400
+        params = dict(parse_qsl(parsed.query, keep_blank_values=True))
+        extra_params = payload.get("params")
+        if extra_params is not None:
+            if not isinstance(extra_params, dict):
+                return jsonify({"error": "Additional parameters must be a JSON object."}), 400
+            params.update({str(key): str(value) for key, value in extra_params.items()})
+        movie_cfg = app_config.movie_api
+        if not movie_cfg.enabled or not movie_cfg.api_key_secret_ocid:
+            return jsonify({"error": "Movie of the Night API is not enabled or its OCI Vault secret is not configured."}), 503
+        client = None
+        try:
+            api_key = load_api_key_from_oci(movie_cfg.api_key_secret_ocid)
+            client = MovieOfTheNightClient(
+                api_key,
+                base_url=movie_cfg.base_url,
+                timeout=movie_cfg.request_timeout_seconds,
+                max_retries=movie_cfg.max_retries,
+                retry_backoff=movie_cfg.retry_backoff_seconds,
+                request_delay=movie_cfg.request_delay_seconds,
+            )
+            result = client._get_json(path, params)
+            return jsonify({"endpoint": path, "params": params, "result": result})
+        except Exception as exc:
+            app.logger.exception("Admin Movie of the Night API query failed")
+            return jsonify({"error": str(exc)}), 502
+        finally:
+            if client is not None:
+                client.close()
 
     @app.get("/api/refresh/status")
     @login_required(None)

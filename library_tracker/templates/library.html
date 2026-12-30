@@ -30,6 +30,7 @@
               <span class="badge-count {% if not unread_errors %}hidden{% endif %}" id="nav-unread-badge">{{ unread_errors }}</span>
             </a>
           {% endif %}
+          {% if is_admin %}<a href="{{ url_for('admin_page') }}" class="nav-link {% if active_nav == 'admin' %}active{% endif %}">Admin</a>{% endif %}
         </nav>
       </div>
 
