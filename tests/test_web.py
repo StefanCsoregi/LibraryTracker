@@ -342,6 +342,33 @@ class TestWebApp(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertNotIn(b'id="refresh-data-btn"', response.data)
 
+    def test_admin_refresh_settings_persist_and_are_admin_only(self) -> None:
+        csrf = self._login()
+        page = self.client.get("/admin")
+        self.assertEqual(page.status_code, 200)
+        self.assertIn(b'id="refresh-movies-toggle" checked', page.data)
+        self.assertIn(b'id="refresh-games-toggle" checked', page.data)
+        self.assertEqual(page.data.count(b'<header class="site-header">'), 1)
+
+        response = self.client.post(
+            "/api/admin/refresh-settings",
+            json={"movies": False, "games": True},
+            headers={"X-CSRF-Token": csrf},
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.get_json()["settings"], {"movies": False, "games": True})
+        with GameDatabase(self.db_path) as db:
+            self.assertEqual(db.get_refresh_settings(), {"movies": False, "games": True})
+
+        self.client.post("/logout", data={"csrf_token": csrf})
+        reader_csrf = self._login("reader", "reader-test-password")
+        denied = self.client.post(
+            "/api/admin/refresh-settings",
+            json={"movies": True, "games": False},
+            headers={"X-CSRF-Token": reader_csrf},
+        )
+        self.assertEqual(denied.status_code, 403)
+
     def test_admin_can_trigger_manual_refresh_and_readers_cannot(self) -> None:
         csrf = self._login()
         with patch("library_tracker.web.run_refresh") as mock_refresh:
