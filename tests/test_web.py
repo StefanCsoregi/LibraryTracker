@@ -703,5 +703,50 @@ class TestWebApp(unittest.TestCase):
             self.assertEqual(db.count_unread_errors(), 0)
 
 
+    def test_admin_database_console_is_read_only_and_exports_csv(self) -> None:
+        csrf = self._login("owner", "owner-test-password")
+        page = self.client.get("/admin")
+        self.assertEqual(page.status_code, 200)
+        self.assertIn(b"Database query", page.data)
+
+        result = self.client.post(
+            "/api/admin/database-query",
+            json={"query": "SELECT fs_id, title FROM games ORDER BY fs_id LIMIT 2"},
+            headers={"X-CSRF-Token": csrf},
+        )
+        self.assertEqual(result.status_code, 200)
+        self.assertEqual(result.get_json()["row_count"], 2)
+        self.assertEqual(result.get_json()["columns"], ["fs_id", "title"])
+
+        csv_result = self.client.post(
+            "/api/admin/database-query",
+            json={"query": "SELECT fs_id, title FROM games ORDER BY fs_id LIMIT 2"},
+            headers={"X-CSRF-Token": csrf, "Accept": "text/csv"},
+        )
+        self.assertEqual(csv_result.status_code, 200)
+        self.assertIn("text/csv", csv_result.mimetype)
+        self.assertIn(b"fs_id,title", csv_result.data)
+
+        rejected = self.client.post(
+            "/api/admin/database-query",
+            json={"query": "DELETE FROM games"},
+            headers={"X-CSRF-Token": csrf},
+        )
+        self.assertEqual(rejected.status_code, 400)
+        with GameDatabase(self.db_path) as db:
+            self.assertEqual(db.count_games(), 5)
+
+    def test_admin_console_is_not_available_to_non_admin(self) -> None:
+        csrf = self._login("reader", "reader-test-password")
+        self.assertEqual(self.client.get("/admin").status_code, 404)
+        response = self.client.post(
+            "/api/admin/database-query",
+            json={"query": "SELECT 1"},
+            headers={"X-CSRF-Token": csrf},
+        )
+        self.assertEqual(response.status_code, 403)
+
+
+
 if __name__ == "__main__":
     unittest.main()
