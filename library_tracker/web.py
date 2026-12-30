@@ -461,12 +461,12 @@ def create_app(
         games_enabled = payload.get("games")
         if not isinstance(movies_enabled, bool) or not isinstance(games_enabled, bool):
             return jsonify({"error": "Both movies and games must be boolean values."}), 400
+        watchmode_details = payload.get("watchmode_details")
+        if watchmode_details is not None and not isinstance(watchmode_details, bool):
+            return jsonify({"error": "watchmode_details must be a boolean value."}), 400
         db = get_db()
         db.set_refresh_settings(movies=movies_enabled, games=games_enabled)
-        watchmode_details = payload.get("watchmode_details")
         if watchmode_details is not None:
-            if not isinstance(watchmode_details, bool):
-                return jsonify({"error": "watchmode_details must be a boolean value."}), 400
             db.set_watchmode_details_enabled(watchmode_details)
         return jsonify({
             "settings": db.get_refresh_settings(),
