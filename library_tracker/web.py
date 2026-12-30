@@ -565,6 +565,7 @@ def create_app(
             "page": page,
             "page_size": app_config.web.page_size,
             "countries": list(app_config.movie_api.countries),
+            "action_types": movie_db.list_action_types(),
         })
 
     @app.post("/api/shows/<path:show_id>/actions")
