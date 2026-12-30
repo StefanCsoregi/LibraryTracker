@@ -29,6 +29,7 @@ from .captcha import generate_captcha_code, render_captcha_svg
 from .config import AppConfig, load_config
 from .database import GameDatabase
 from .models import UserAction, utc_now
+from .movie_library import MovieDatabase
 from .service import (
     RefreshAlreadyRunningError,
     is_refresh_running,
@@ -259,6 +260,11 @@ def create_app(
             g.db = GameDatabase(app_config.database.path)
         return g.db
 
+    def get_movie_db() -> MovieDatabase:
+        if "movie_db" not in g:
+            g.movie_db = MovieDatabase(app_config.database.path)
+        return g.movie_db
+
     refresh_state_lock = threading.Lock()
     refresh_state = {"in_progress": False}
 
@@ -279,6 +285,9 @@ def create_app(
         db = g.pop("db", None)
         if db is not None:
             db.close()
+        movie_db = g.pop("movie_db", None)
+        if movie_db is not None:
+            movie_db.close()
 
     @app.after_request
     def add_security_headers(response: Response) -> Response:
@@ -513,9 +522,72 @@ def create_app(
             csrf_token=_ensure_csrf_token(),
             last_refresh_at=stats["last_refresh_at"],
             last_refresh_status=stats["last_refresh_status"],
+            unread_errors=stats["unread_errors"],
             active_nav="movies",
+            countries=list(app_config.movie_api.countries),
+            default_country=app_config.movie_api.countries[0],
+            page_size=app_config.web.page_size,
         )
     
+    @app.get("/api/shows")
+    @login_required(None)
+    def api_shows() -> Response:
+        movie_db = get_movie_db()
+        country = request.args.get("country", app_config.movie_api.countries[0]).strip().lower()
+        if country not in app_config.movie_api.countries:
+            return jsonify({"error": "Country is not configured."}), 400
+        try:
+            page = max(1, int(request.args.get("page", "1")))
+        except ValueError:
+            page = 1
+        rows, total = movie_db.search_shows(
+            query=request.args.get("q", ""),
+            show_type=request.args.get("type", ""),
+            country=country,
+            availability=request.args.get("availability", "all"),
+            action=request.args.get("action", ""),
+            user_id=session.get("username", ""),
+            page=page,
+            page_size=app_config.web.page_size,
+        )
+        shows = []
+        for row in rows:
+            item = dict(row)
+            for key in ("genres_json", "image_set_json", "streaming_options_json", "actions_json"):
+                try:
+                    item[key.removesuffix("_json")] = json.loads(item.pop(key) or ("[]" if key == "genres_json" else "{}"))
+                except (TypeError, ValueError):
+                    item[key.removesuffix("_json")] = [] if key == "genres_json" else {}
+            shows.append(item)
+        return jsonify({
+            "shows": shows,
+            "total": total,
+            "page": page,
+            "page_size": app_config.web.page_size,
+            "countries": list(app_config.movie_api.countries),
+            "action_types": movie_db.list_action_types(),
+        })
+
+    @app.post("/api/shows/<path:show_id>/actions")
+    @login_required(None)
+    def api_set_show_action(show_id: str) -> Any:
+        if not _validate_csrf():
+            return jsonify({"error": "Invalid CSRF token."}), 403
+        payload = request.get_json(silent=True) or {}
+        action = str(payload.get("action") or "")
+        active = payload.get("active", True)
+        if not isinstance(active, bool):
+            return jsonify({"error": "The active field must be true or false."}), 400
+        try:
+            updated = get_movie_db().set_action(
+                show_id, action, user_id=session.get("username", ""), active=active
+            )
+        except ValueError as exc:
+            return jsonify({"error": str(exc)}), 400
+        if not updated:
+            return jsonify({"error": "Show not found."}), 404
+        return jsonify({"show_id": show_id, "action": action, "active": active})
+
     @app.get("/errors")
     @login_required("errors")
     def errors_page() -> str:
