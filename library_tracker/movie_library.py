@@ -485,6 +485,8 @@ class MovieDatabase:
                 added += int(exists is None)
                 updated += int(exists is not None)
                 image_set = item.get("imageSet") or {}
+                if not any(value for value in image_set.values() if value):
+                    image_set = {}
                 streaming = item.get("streamingOptions") or {}
                 genres = item.get("genres") or []
                 provider_availability_fetched = bool(item.get("providerAvailabilityFetched"))
