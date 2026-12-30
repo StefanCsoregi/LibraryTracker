@@ -574,7 +574,9 @@ def create_app(
             return jsonify({"error": "Invalid CSRF token."}), 403
         payload = request.get_json(silent=True) or {}
         action = str(payload.get("action") or "")
-        active = bool(payload.get("active", True))
+        active = payload.get("active", True)
+        if not isinstance(active, bool):
+            return jsonify({"error": "The active field must be true or false."}), 400
         try:
             updated = get_movie_db().set_action(
                 show_id, action, user_id=session.get("username", ""), active=active
