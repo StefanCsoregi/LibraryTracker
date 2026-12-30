@@ -23,6 +23,16 @@ class TestDatabase(unittest.TestCase):
         self.db.close()
         self._tmp.cleanup()
 
+    def test_obsolete_watchmode_settings_are_removed_on_startup(self) -> None:
+        self.db.set_metadata("watchmode_details_enabled", "0")
+        self.db.set_metadata("watchmode_sources_enabled", "0")
+        self.db.close()
+
+        self.db = GameDatabase(self.db_path)
+
+        self.assertIsNone(self.db.get_metadata("watchmode_details_enabled"))
+        self.assertIsNone(self.db.get_metadata("watchmode_sources_enabled"))
+
     def test_upsert_preserves_added_at_and_user_action(self) -> None:
         t1 = datetime(2026, 12, 20, 4, 0, 0, tzinfo=timezone.utc)
         t2 = datetime(2026, 12, 21, 16, 0, 0, tzinfo=timezone.utc)
