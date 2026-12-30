@@ -217,6 +217,17 @@ class MovieDatabase:
                 );
                 CREATE INDEX IF NOT EXISTS idx_show_availability_country
                     ON show_availability(country, is_available);
+                CREATE TABLE IF NOT EXISTS library_action_types (
+                    action TEXT PRIMARY KEY,
+                    scope TEXT NOT NULL CHECK(scope IN ('global', 'user'))
+                );
+                INSERT OR IGNORE INTO library_action_types(action, scope) VALUES
+                    ('Seen', 'global'),
+                    ('Bought', 'global'),
+                    ('Like', 'user'),
+                    ('Dislike', 'user'),
+                    ('Neutral', 'user'),
+                    ('Save for later', 'user');
                 CREATE TABLE IF NOT EXISTS library_item_actions (
                     item_type TEXT NOT NULL,
                     item_id TEXT NOT NULL,
@@ -332,17 +343,33 @@ class MovieDatabase:
         """, [user_id, *params, page_size, (page - 1) * page_size]).fetchall()
         return [dict(row) for row in rows], int(total)
 
+    def register_action_type(self, action: str, scope: str) -> None:
+        """Register an additional action type with global or per-user ownership."""
+        cleaned = action.strip()
+        if not cleaned or scope not in {"global", "user"}:
+            raise ValueError("Action name must be non-empty and scope must be global or user.")
+        with self.conn:
+            self.conn.execute(
+                "INSERT OR IGNORE INTO library_action_types(action, scope) VALUES (?, ?)",
+                (cleaned, scope),
+            )
+
+    def list_action_types(self) -> list[dict[str, str]]:
+        rows = self.conn.execute(
+            "SELECT action, scope FROM library_action_types ORDER BY scope, action"
+        ).fetchall()
+        return [dict(row) for row in rows]
+
     def set_action(
         self, show_id: str, action: str, *, user_id: str, active: bool
     ) -> bool:
-        global_actions = {"Seen", "Bought"}
-        personal_actions = {"Like", "Dislike", "Neutral", "Save for later"}
-        if action in global_actions:
-            scope, owner = "global", ""
-        elif action in personal_actions:
-            scope, owner = "user", user_id
-        else:
+        definition = self.conn.execute(
+            "SELECT scope FROM library_action_types WHERE action=?", (action,)
+        ).fetchone()
+        if definition is None:
             raise ValueError(f"Unsupported show action: {action}")
+        scope = definition["scope"]
+        owner = user_id if scope == "user" else ""
         exists = self.conn.execute(
             "SELECT 1 FROM shows WHERE show_id=?", (show_id,)
         ).fetchone()
