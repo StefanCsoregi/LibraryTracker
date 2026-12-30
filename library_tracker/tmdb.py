@@ -329,8 +329,17 @@ class TMDBClient:
                 result["tmdbProviderAvailabilityCheckedAt"] = _utc_now()
             return result
         enriched: dict[str, Any] = {"tmdbId": tmdb_id, "tmdbEnrichmentStatus": "matched"}
+        errors: list[str] = []
         if include_metadata:
-            enriched.update(self._fetch_metadata(show, tmdb_id))
+            try:
+                enriched.update(self._fetch_metadata(show, tmdb_id))
+            except Exception as exc:
+                errors.append(f"metadata: {exc}")
         if include_providers:
-            enriched.update(self._fetch_providers(show, tmdb_id, country))
+            try:
+                enriched.update(self._fetch_providers(show, tmdb_id, country))
+            except Exception as exc:
+                errors.append(f"providers: {exc}")
+        if errors:
+            enriched["tmdbEnrichmentErrors"] = errors
         return enriched
