@@ -136,6 +136,8 @@ class RefreshStats:
     prices_not_found: int = 0
     prices_errors: int = 0
     error_message: str | None = None
+    movies_refreshed: bool = False
+    games_refreshed: bool = False
 
     def to_summary_dict(self) -> dict[str, Any]:
         return {
@@ -154,4 +156,6 @@ class RefreshStats:
             "prices_not_found": self.prices_not_found,
             "prices_errors": self.prices_errors,
             "error_message": self.error_message,
+            "movies_refreshed": self.movies_refreshed,
+            "games_refreshed": self.games_refreshed,
         }
