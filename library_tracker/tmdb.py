@@ -322,7 +322,12 @@ class TMDBClient:
         """Return selected TMDB metadata and/or regional providers for one Watchmode title."""
         tmdb_id = self._resolve_tmdb_id(show)
         if tmdb_id is None:
-            return {"tmdbEnrichmentStatus": "no_tmdb_match"}
+            result: dict[str, Any] = {"tmdbEnrichmentStatus": "no_tmdb_match"}
+            if include_metadata:
+                result["tmdbMetadataCheckedAt"] = _utc_now()
+            if include_providers:
+                result["tmdbProviderAvailabilityCheckedAt"] = _utc_now()
+            return result
         enriched: dict[str, Any] = {"tmdbId": tmdb_id, "tmdbEnrichmentStatus": "matched"}
         if include_metadata:
             enriched.update(self._fetch_metadata(show, tmdb_id))
