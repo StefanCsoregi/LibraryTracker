@@ -1,63 +1,7 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta name="csrf-token" content="{{ csrf_token }}">
-  <title>Refresh Errors — LibraryTracker</title>
-  <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='img/favicon.svg') }}">
-  <meta name="description" content="Review and acknowledge store refresh errors.">
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/styles.css') }}">
-</head>
-<body>
-  <header class="site-header">
-    <div class="header-inner">
-      <div class="header-left">
-        <a href="{{ url_for('library') }}" class="brand">
-          <span class="brand-mark" aria-hidden="true">LT</span>
-        </a>
-        <nav class="main-nav" aria-label="Primary navigation">
-          <a href="{{ url_for('movies') }}" class="nav-link {% if active_nav == 'movies' %}active{% endif %}">Movies</a>
-          {% if is_admin or 'library' in user_areas %}
-            <a href="{{ url_for('library') }}" class="nav-link {% if active_nav == 'library' %}active{% endif %}">Games</a>
-          {% endif %}
-          {% if is_admin or 'errors' in user_areas %}
-            <a href="{{ url_for('errors_page') }}" class="nav-link {% if active_nav == 'errors' %}active{% endif %}">
-              Errors
-              <span class="badge-count {% if not unread_errors %}hidden{% endif %}" id="nav-unread-badge">{{ unread_errors }}</span>
-            </a>
-          {% endif %}
-          {% if is_admin %}<a href="{{ url_for('admin_page') }}" class="nav-link {% if active_nav == 'admin' %}active{% endif %}">Admin</a>{% endif %}
-        </nav>
-      </div>
-
-      <div class="header-right">
-        <div class="refresh-chip" title="Last refresh timestamp in Europe/Bucharest">
-          <span class="refresh-dot {{ last_refresh_status or 'none' }}" aria-hidden="true"></span>
-          <span>Refreshred: <strong id="last-refresh-value" data-iso="{{ last_refresh_at or '' }}">{{ last_refresh_at or 'Never' }}</strong></span>
-        </div>
-        {% if is_admin %}
-          <button type="button" class="refresh-action-btn" id="refresh-data-btn" title="Refresh data" aria-label="Refresh data">
-            <svg viewBox="0 0 24 24" aria-hidden="true">
-              <path d="M20 11a8.1 8.1 0 0 0-15.5-3M4 4v4h4M4 13a8.1 8.1 0 0 0 15.5 3M20 20v-4h-4"/>
-            </svg>
-          </button>
-        {% endif %}
-        <div class="user-menu">
-          <span class="user-label">{{ username }}</span>
-          <form method="post" action="{{ url_for('logout') }}">
-            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-            <button type="submit" class="btn btn-sm btn-ghost">Sign Out</button>
-          </form>
-        </div>
-      </div>
-    </div>
-  </header>
-
-  <main class="page-shell errors-shell">
+{% extends "base.html" %}
+{% block title %}Refresh Errors — LibraryTracker{% endblock %}
+{% block content %}
+<main class="page-shell errors-shell">
     <div class="toolbar">
       <div class="toolbar-left">
         <h1 class="page-title">Refresh Errors</h1>
@@ -84,6 +28,8 @@
       csrfToken: {{ csrf_token | tojson }}
     };
   </script>
+
+{% endblock %}
+{% block scripts %}
   <script src="{{ url_for('static', filename='js/errors.js') }}" defer></script>
-</body>
-</html>
+{% endblock %}

@@ -445,7 +445,24 @@ def create_app(
             active_nav="admin",
             database_path=str(app_config.database.path),
             movie_api_base_url=app_config.movie_api.base_url,
+            refresh_settings=db.get_refresh_settings(),
+            last_movies_refresh_at=db.get_last_movies_refresh_at(),
+            last_games_refresh_at=db.get_last_games_refresh_at(),
         )
+
+    @app.post("/api/admin/refresh-settings")
+    @admin_required
+    def api_admin_refresh_settings() -> Any:
+        if not _validate_csrf():
+            return jsonify({"error": "Invalid CSRF token."}), 403
+        payload = request.get_json(silent=True) or {}
+        movies_enabled = payload.get("movies")
+        games_enabled = payload.get("games")
+        if not isinstance(movies_enabled, bool) or not isinstance(games_enabled, bool):
+            return jsonify({"error": "Both movies and games must be boolean values."}), 400
+        db = get_db()
+        db.set_refresh_settings(movies=movies_enabled, games=games_enabled)
+        return jsonify({"settings": db.get_refresh_settings()})
 
     @app.post("/api/admin/database-query")
     @admin_required
