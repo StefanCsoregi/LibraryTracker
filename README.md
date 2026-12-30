@@ -8,9 +8,10 @@ Built to run reliably on an **Oracle Cloud Always Free Linux VM** (ARM64 Ampere 
 
 ## Features
 
-- **Movies & series library:** imports Movie of the Night streaming availability before the Nintendo catalogue refresh. Configure countries and streaming catalogs in `movie_of_the_night`; store the API key in OCI Vault and set `LIBRARY_TRACKER_MOVIE_API_SECRET_OCID`.
-- **Country-aware availability:** movie and series availability is tracked independently per configured country. A country is reconciled only after every API cursor page completes successfully.
+- **Movies & series library:** imports Watchmode streaming availability before the Nintendo catalogue refresh. It queries Romania (`ro`) and the configured providers (Netflix, Prime Video, Max/HBO, Disney+, and Rakuten TV) using Watchmode source IDs. Store the Watchmode API key in OCI Vault and set `LIBRARY_TRACKER_WATCHMODE_API_SECRET_OCID`.
+- **Country-aware availability:** movie and series availability is tracked independently per configured country. A country is reconciled only after every 250-title page and every requested title-detail/source lookup completes successfully. Watchmode's List Titles endpoint returns lightweight records, so the refresh also requests each title's details with appended regional sources.
 - **Library actions:** global `Seen` and `Bought` states, plus per-user `Like`, `Dislike`, `Neutral`, and `Save for later` actions for streaming shows.
+- **Watchmode usage:** each List Titles page costs 1 credit for Romania; each title details request with appended sources costs 2 credits. A refresh therefore uses approximately 1 credit per list page plus 2 credits per imported title, and one additional credit for the provider directory.
 
 
 ### Store Aggregation & Scheduler

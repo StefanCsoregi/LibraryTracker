@@ -90,17 +90,22 @@ class StoreApiConfig:
 
 @dataclass(frozen=True)
 class MovieApiConfig:
-    """Movie of the Night API and streaming-catalog settings."""
+    """Watchmode API and streaming-provider settings."""
 
     enabled: bool = False
     api_key_secret_ocid: str | None = None
-    base_url: str = "https://api.movieofthenight.com/v4"
+    base_url: str = "https://api.watchmode.com/v1"
     countries: tuple[str, ...] = ("ro",)
-    catalogs: tuple[str, ...] = ("netflix", "prime", "hbo", "disney", "rakutentv")
+    providers: tuple[str, ...] = ("netflix", "prime", "hbo", "disney", "rakutentv")
     request_timeout_seconds: int = 30
     request_delay_seconds: float = 0.2
     max_retries: int = 3
     retry_backoff_seconds: float = 2.0
+
+    @property
+    def catalogs(self) -> tuple[str, ...]:
+        """Legacy alias retained for integrations that read the former setting."""
+        return self.providers
 
 
 @dataclass(frozen=True)
@@ -286,41 +291,45 @@ def load_config(path: str | Path = "config.yaml") -> AppConfig:
         user_agent=str(raw_api.get("user_agent", StoreApiConfig.user_agent)).strip(),
     )
 
-    # Movie of the Night (movies and series)
-    raw_movie = data.get("movie_of_the_night") or {}
+    # Watchmode (movies and series)
+    raw_movie = data.get("watchmode") or data.get("movie_of_the_night") or {}
     import os
     movie_secret_ocid = (
-        os.environ.get("LIBRARY_TRACKER_MOVIE_API_SECRET_OCID")
+        os.environ.get("LIBRARY_TRACKER_WATCHMODE_API_SECRET_OCID")
+        or os.environ.get("LIBRARY_TRACKER_MOVIE_API_SECRET_OCID")
         or raw_movie.get("api_key_secret_ocid")
     )
     raw_countries = raw_movie.get("countries", ["ro"])
-    raw_catalogs = raw_movie.get("catalogs", ["netflix", "prime", "hbo", "disney", "rakutentv"])
+    raw_providers = raw_movie.get(
+        "providers",
+        raw_movie.get("catalogs", ["netflix", "prime", "hbo", "disney", "rakutentv"]),
+    )
     if isinstance(raw_countries, str):
         raw_countries = [part.strip() for part in raw_countries.split(",")]
-    if isinstance(raw_catalogs, str):
-        raw_catalogs = [part.strip() for part in raw_catalogs.split(",")]
+    if isinstance(raw_providers, str):
+        raw_providers = [part.strip() for part in raw_providers.split(",")]
     if not isinstance(raw_countries, list) or not raw_countries:
-        raise ValueError("movie_of_the_night.countries must be a non-empty list.")
-    if not isinstance(raw_catalogs, list) or not raw_catalogs or len(raw_catalogs) > 32:
-        raise ValueError("movie_of_the_night.catalogs must contain 1 to 32 catalog IDs.")
+        raise ValueError("watchmode.countries must be a non-empty list.")
+    if not isinstance(raw_providers, list) or not raw_providers or len(raw_providers) > 32:
+        raise ValueError("watchmode.providers must contain 1 to 32 provider names.")
     movie_countries = tuple(dict.fromkeys(str(x).strip().lower() for x in raw_countries if str(x).strip()))
-    movie_catalogs = tuple(dict.fromkeys(str(x).strip().lower() for x in raw_catalogs if str(x).strip()))
+    movie_providers = tuple(dict.fromkeys(str(x).strip() for x in raw_providers if str(x).strip()))
     if not movie_countries or any(len(x) != 2 or not x.isalpha() for x in movie_countries):
-        raise ValueError("movie_of_the_night.countries must contain ISO 3166-1 alpha-2 codes.")
-    if not movie_catalogs:
-        raise ValueError("movie_of_the_night.catalogs must contain at least one catalog ID.")
+        raise ValueError("watchmode.countries must contain ISO 3166-1 alpha-2 codes.")
+    if not movie_providers:
+        raise ValueError("watchmode.providers must contain at least one provider name.")
     movie_timeout = int(raw_movie.get("request_timeout_seconds", 30))
     movie_delay = float(raw_movie.get("request_delay_seconds", 0.2))
     movie_retries = int(raw_movie.get("max_retries", 3))
     movie_backoff = float(raw_movie.get("retry_backoff_seconds", 2.0))
     if movie_timeout < 1 or movie_delay < 0 or movie_retries < 0 or movie_backoff < 0:
-        raise ValueError("Invalid Movie of the Night request timeout, delay, retry count, or backoff.")
+        raise ValueError("Invalid Watchmode request timeout, delay, retry count, or backoff.")
     movie_api_cfg = MovieApiConfig(
         enabled=bool(raw_movie.get("enabled", False)),
         api_key_secret_ocid=str(movie_secret_ocid).strip() if movie_secret_ocid else None,
-        base_url=str(raw_movie.get("base_url", "https://api.movieofthenight.com/v4")).strip().rstrip("/"),
+        base_url=str(raw_movie.get("base_url", "https://api.watchmode.com/v1")).strip().rstrip("/"),
         countries=movie_countries,
-        catalogs=movie_catalogs,
+        providers=movie_providers,
         request_timeout_seconds=movie_timeout,
         request_delay_seconds=movie_delay,
         max_retries=movie_retries,

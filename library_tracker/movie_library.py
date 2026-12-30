@@ -1,4 +1,4 @@
-"""Movie of the Night catalogue ingestion and persistence.
+"""Watchmode movie and series catalogue ingestion and persistence.
 
 The API returns one record per movie or series. Season/episode granularity is
 intentionally not requested so series remain a single library item.
@@ -8,7 +8,6 @@ from __future__ import annotations
 import base64
 import json
 import logging
-import os
 import sqlite3
 import time
 from pathlib import Path
@@ -18,19 +17,28 @@ import requests
 
 logger = logging.getLogger(__name__)
 
-DEFAULT_BASE_URL = "https://api.movieofthenight.com/v4"
+DEFAULT_BASE_URL = "https://api.watchmode.com/v1"
 DEFAULT_COUNTRIES = ("ro",)
-DEFAULT_CATALOGS = ("netflix", "prime", "hbo", "disney", "rakutentv")
+DEFAULT_PROVIDERS = ("netflix", "prime", "hbo", "disney", "rakutentv")
+WATCHMODE_PAGE_SIZE = 250
+
+_PROVIDER_ALIASES = {
+    "netflix": {"netflix"},
+    "prime": {"prime", "amazonprime", "amazonprimevideo", "primevideo"},
+    "hbo": {"hbo", "hbomax", "max"},
+    "disney": {"disney", "disneyplus"},
+    "rakutentv": {"rakutentv"},
+}
 
 
 class MovieApiError(RuntimeError):
-    """Raised when a Movie of the Night request or pagination is incomplete."""
+    """Raised when a Watchmode request or pagination is incomplete."""
 
 
 def load_api_key_from_oci(secret_ocid: str) -> str:
-    """Load an API key from an OCI Vault secret containing JSON or plain text."""
+    """Load a Watchmode API key from an OCI Vault secret containing JSON or plain text."""
     if not secret_ocid.strip():
-        raise ValueError("Movie of the Night API secret OCID must not be empty.")
+        raise ValueError("Watchmode API secret OCID must not be empty.")
     import oci
 
     signer = oci.auth.signers.InstancePrincipalsSecurityTokenSigner()
@@ -39,13 +47,13 @@ def load_api_key_from_oci(secret_ocid: str) -> str:
         response = client.get_secret_bundle(secret_id=secret_ocid, stage="CURRENT")
     except oci.exceptions.ServiceError as exc:
         raise RuntimeError(
-            f"Unable to read Movie of the Night API secret (HTTP {exc.status}, {exc.code})."
+            f"Unable to read Watchmode API secret (HTTP {exc.status}, {exc.code})."
         ) from exc
     encoded = response.data.secret_bundle_content.content
     try:
         decoded = base64.b64decode(encoded, validate=True).decode("utf-8").strip()
     except (ValueError, UnicodeDecodeError) as exc:
-        raise ValueError("Movie of the Night Vault secret must be UTF-8 text.") from exc
+        raise ValueError("Watchmode Vault secret must be UTF-8 text.") from exc
     try:
         payload = json.loads(decoded)
     except json.JSONDecodeError:
@@ -55,12 +63,17 @@ def load_api_key_from_oci(secret_ocid: str) -> str:
     else:
         key = payload
     if not isinstance(key, str) or not key.strip():
-        raise ValueError("Movie of the Night Vault secret must contain a non-empty api_key.")
+        raise ValueError("Watchmode Vault secret must contain a non-empty api_key.")
     return key.strip()
 
 
-class MovieOfTheNightClient:
-    """HTTP client for the v4 Streaming Availability API."""
+def _normalize_provider_name(value: str) -> str:
+    import re
+    return re.sub(r"[^a-z0-9]", "", value.casefold())
+
+
+class WatchmodeClient:
+    """HTTP client for the Watchmode v1 catalog and streaming availability API."""
 
     def __init__(
         self,
@@ -74,7 +87,7 @@ class MovieOfTheNightClient:
         session: requests.Session | None = None,
     ) -> None:
         if not api_key.strip():
-            raise ValueError("Movie of the Night API key is required.")
+            raise ValueError("Watchmode API key is required.")
         self.base_url = base_url.rstrip("/")
         self.timeout = timeout
         self.max_retries = max_retries
@@ -90,58 +103,7 @@ class MovieOfTheNightClient:
     def close(self) -> None:
         self.session.close()
 
-    def iter_country_shows(self, country: str, catalogs: Iterable[str]):
-        """Yield all show pages; a broken cursor chain raises instead of truncating."""
-        params: dict[str, Any] = {
-            "country": country.lower(),
-            "catalogs": ",".join(catalogs),
-        }
-        cursor: str | None = None
-        seen_cursors: set[str] = set()
-        while True:
-            page_params = dict(params)
-            if cursor:
-                page_params["cursor"] = cursor
-            payload = self._get_json("/shows/search/filters", page_params)
-            shows = payload.get("shows")
-            if not isinstance(shows, list):
-                raise MovieApiError("API response is missing the shows array.")
-            has_more = payload.get("hasMore")
-            if not isinstance(has_more, bool):
-                raise MovieApiError("API response is missing a boolean hasMore field.")
-            yield shows
-            if has_more is False:
-                return
-            next_cursor = payload.get("nextCursor")
-            if not isinstance(next_cursor, str) or not next_cursor.strip():
-                raise MovieApiError("API reported hasMore=true without a valid nextCursor.")
-            next_cursor = next_cursor.strip()
-            if next_cursor in seen_cursors or next_cursor == cursor:
-                raise MovieApiError("API returned a repeated pagination cursor.")
-            seen_cursors.add(next_cursor)
-            cursor = next_cursor
-            if self.request_delay:
-                time.sleep(self.request_delay)
-
-    def fetch_country_shows(self, country: str, catalogs: Iterable[str]) -> list[dict[str, Any]]:
-        shows: dict[str, dict[str, Any]] = {}
-        for page in self.iter_country_shows(country, catalogs):
-            for show in page:
-                if not isinstance(show, dict):
-                    raise MovieApiError("API returned a malformed show record.")
-                show_id = show.get("id")
-                show_type = show.get("showType")
-                title = show.get("title")
-                if not isinstance(show_id, str) or not show_id.strip():
-                    raise MovieApiError("A show record is missing its stable id.")
-                if show_type not in {"movie", "series"}:
-                    raise MovieApiError(f"Unsupported showType for {show_id!r}: {show_type!r}.")
-                if not isinstance(title, str) or not title.strip():
-                    raise MovieApiError(f"Show {show_id!r} is missing its title.")
-                shows[show_id] = show
-        return list(shows.values())
-
-    def _get_json(self, path: str, params: dict[str, Any]) -> dict[str, Any]:
+    def _get_json(self, path: str, params: dict[str, Any]) -> Any:
         last_error: Exception | None = None
         for attempt in range(self.max_retries + 1):
             try:
@@ -150,15 +112,22 @@ class MovieOfTheNightClient:
                 )
                 if response.status_code in {429, 500, 502, 503, 504} and attempt < self.max_retries:
                     retry_after = response.headers.get("Retry-After")
-                    wait = float(retry_after) if retry_after and retry_after.isdigit() else (
-                        self.retry_backoff * (2 ** attempt)
-                    )
+                    try:
+                        wait = max(0.0, float(retry_after)) if retry_after else (
+                            self.retry_backoff * (2 ** attempt)
+                        )
+                    except (TypeError, ValueError):
+                        wait = self.retry_backoff * (2 ** attempt)
                     time.sleep(wait)
                     continue
                 response.raise_for_status()
                 payload = response.json()
-                if not isinstance(payload, dict):
-                    raise MovieApiError("API returned a non-object JSON response.")
+                if not isinstance(payload, (dict, list)):
+                    raise MovieApiError("Watchmode returned a non-object/non-array JSON response.")
+                if isinstance(payload, dict) and payload.get("success") is False:
+                    raise MovieApiError(
+                        str(payload.get("statusMessage") or payload.get("errorMessage") or "Watchmode request failed.")
+                    )
                 return payload
             except (requests.RequestException, ValueError, MovieApiError) as exc:
                 last_error = exc
@@ -169,6 +138,165 @@ class MovieOfTheNightClient:
         raise MovieApiError(
             f"Failed GET {path} after {self.max_retries + 1} attempts: {last_error}"
         ) from last_error
+
+    def _resolve_provider_ids(
+        self, country: str, providers: Iterable[str]
+    ) -> tuple[list[int], list[str]]:
+        payload = self._get_json("/sources/", {"regions": country.upper()})
+        if not isinstance(payload, list):
+            raise MovieApiError("Watchmode /sources response is not an array.")
+
+        requested = list(dict.fromkeys(str(item).strip() for item in providers if str(item).strip()))
+        matches: dict[str, list[int]] = {item: [] for item in requested}
+        for source in payload:
+            if not isinstance(source, dict) or not isinstance(source.get("id"), int):
+                continue
+            source_name = _normalize_provider_name(str(source.get("name") or ""))
+            for provider in requested:
+                normalized = _normalize_provider_name(provider)
+                aliases = _PROVIDER_ALIASES.get(normalized, {normalized})
+                if source_name in aliases:
+                    matches[provider].append(int(source["id"]))
+
+        source_ids = sorted({source_id for ids in matches.values() for source_id in ids})
+        if not source_ids:
+            raise MovieApiError(
+                f"None of the configured streaming providers are available in Watchmode for {country.upper()}: "
+                + ", ".join(requested)
+            )
+        missing = [provider for provider, ids in matches.items() if not ids]
+        if missing:
+            logger.warning(
+                "Watchmode does not list these configured providers for %s; continuing with the matched providers: %s",
+                country.upper(), ", ".join(missing),
+            )
+        return source_ids, [provider for provider, ids in matches.items() if ids]
+
+    def iter_country_title_pages(
+        self, country: str, source_ids: list[int]
+    ):
+        """Yield every Watchmode List Titles page; fail rather than accept a truncated snapshot."""
+        page = 1
+        total_pages: int | None = None
+        while total_pages is None or page <= total_pages:
+            payload = self._get_json("/list-titles/", {
+                "regions": country.upper(),
+                "types": "movie,tv_series,tv_miniseries,tv_movie,short_film",
+                "source_ids": ",".join(str(item) for item in source_ids),
+                "page": page,
+                "limit": WATCHMODE_PAGE_SIZE,
+            })
+            if not isinstance(payload, dict) or not isinstance(payload.get("titles"), list):
+                raise MovieApiError("Watchmode /list-titles response is missing the titles array.")
+            reported_page = payload.get("page")
+            reported_total = payload.get("total_pages")
+            if reported_page != page:
+                raise MovieApiError(
+                    f"Watchmode pagination returned page {reported_page!r} while page {page} was requested."
+                )
+            if not isinstance(reported_total, int) or reported_total < 0:
+                raise MovieApiError("Watchmode /list-titles response is missing a valid total_pages value.")
+            if reported_total == 0:
+                if page != 1 or payload["titles"]:
+                    raise MovieApiError("Watchmode returned an inconsistent empty pagination result.")
+                yield []
+                return
+            if total_pages is None:
+                total_pages = reported_total
+            elif reported_total != total_pages:
+                raise MovieApiError("Watchmode total_pages changed during pagination.")
+            yield payload["titles"]
+            if page < total_pages and self.request_delay:
+                time.sleep(self.request_delay)
+            page += 1
+
+    def fetch_country_shows(
+        self, country: str, providers: Iterable[str]
+    ) -> list[dict[str, Any]]:
+        """Fetch all titles and full details/sources for one country and provider set."""
+        source_ids, matched_providers = self._resolve_provider_ids(country, providers)
+        title_records: dict[int, dict[str, Any]] = {}
+        for page in self.iter_country_title_pages(country, source_ids):
+            for item in page:
+                if not isinstance(item, dict) or not isinstance(item.get("id"), int):
+                    raise MovieApiError("Watchmode returned a title without a valid numeric id.")
+                title_records[int(item["id"])] = item
+
+        shows: list[dict[str, Any]] = []
+        selected_ids = set(source_ids)
+        for index, (title_id, listed_title) in enumerate(title_records.items()):
+            details = self._get_json(
+                f"/title/{title_id}/details/",
+                {"append_to_response": "sources", "regions": country.upper()},
+            )
+            if not isinstance(details, dict) or not isinstance(details.get("title"), str):
+                raise MovieApiError(f"Watchmode returned incomplete details for title {title_id}.")
+            source_rows = details.get("sources")
+            if not isinstance(source_rows, list):
+                raise MovieApiError(f"Watchmode details for title {title_id} are missing appended sources.")
+
+            options: list[dict[str, Any]] = []
+            for source in source_rows:
+                if not isinstance(source, dict):
+                    continue
+                source_id = source.get("source_id")
+                source_region = source.get("region")
+                if source_id not in selected_ids:
+                    continue
+                if source_region and str(source_region).upper() != country.upper():
+                    continue
+                options.append({
+                    "service": {
+                        "id": str(source_id),
+                        "name": str(source.get("name") or source_id),
+                    },
+                    "type": source.get("type"),
+                    "link": source.get("web_url"),
+                })
+            if not options:
+                raise MovieApiError(
+                    f"Watchmode title {title_id} was listed for the selected providers in {country.upper()} "
+                    "but its details response contained no matching regional sources."
+                )
+
+            title_type = str(details.get("type") or listed_title.get("type") or "")
+            show_type = "movie" if title_type in {"movie", "tv_movie", "short_film"} else "series"
+            poster = details.get("posterLarge") or details.get("posterMedium") or details.get("poster")
+            image_set = {
+                "verticalPoster": poster,
+                "horizontalPoster": details.get("backdrop"),
+            }
+            genres = details.get("genre_names") or []
+            if not isinstance(genres, list):
+                genres = []
+            normalized = {
+                "id": f"watchmode:{title_id}",
+                "showType": show_type,
+                "title": details["title"],
+                "originalTitle": details.get("original_title"),
+                "overview": details.get("plot_overview"),
+                "releaseYear": details.get("year") or listed_title.get("year"),
+                "firstAirYear": details.get("year") or listed_title.get("year"),
+                "lastAirYear": details.get("end_year"),
+                "runtime": details.get("runtime_minutes"),
+                "genres": genres,
+                "imageSet": image_set,
+                "streamingOptions": {country.lower(): options},
+                "watchmodeType": title_type,
+                "watchmodeId": title_id,
+                "imdbId": details.get("imdb_id"),
+                "tmdbId": details.get("tmdb_id"),
+                "matchedProviders": matched_providers,
+                "watchmodeDetails": details,
+            }
+            shows.append(normalized)
+            if index < len(title_records) - 1 and self.request_delay:
+                time.sleep(self.request_delay)
+        return shows
+
+
+# Backwards-compatible import name for any external scripts using the previous class.
+MovieOfTheNightClient = WatchmodeClient
 
 
 class MovieDatabase:
@@ -217,6 +345,10 @@ class MovieDatabase:
                 );
                 CREATE INDEX IF NOT EXISTS idx_show_availability_country
                     ON show_availability(country, is_available);
+                CREATE TABLE IF NOT EXISTS movie_library_migrations (
+                    migration_key TEXT PRIMARY KEY,
+                    applied_at TEXT NOT NULL
+                );
                 CREATE TABLE IF NOT EXISTS library_action_types (
                     action TEXT PRIMARY KEY,
                     scope TEXT NOT NULL CHECK(scope IN ('global', 'user'))
@@ -245,7 +377,8 @@ class MovieDatabase:
             """)
 
     def refresh_country(
-        self, country: str, catalogs: list[str], shows: list[dict[str, Any]]
+        self, country: str, catalogs: list[str], shows: list[dict[str, Any]],
+        *, clear_legacy_library_once: bool = False,
     ) -> tuple[int, int]:
         """Apply one fully fetched country snapshot atomically."""
         from datetime import datetime, timezone
@@ -255,7 +388,22 @@ class MovieDatabase:
         ids = [str(item["id"]) for item in shows]
         added = updated = 0
         with self.conn:
-            # Upsert metadata first. Action rows are in a separate table and are never touched.
+            # The first complete Watchmode snapshot replaces the old provider's catalogue
+            # and its per-show actions. The marker and replacement are committed atomically.
+            if clear_legacy_library_once:
+                migration = self.conn.execute(
+                    "SELECT 1 FROM movie_library_migrations WHERE migration_key=?",
+                    ("watchmode_catalog_reset_v1",),
+                ).fetchone()
+                if migration is None:
+                    self.conn.execute("DELETE FROM library_item_actions WHERE item_type='show'")
+                    self.conn.execute("DELETE FROM show_availability")
+                    self.conn.execute("DELETE FROM shows")
+                    self.conn.execute(
+                        "INSERT INTO movie_library_migrations(migration_key, applied_at) VALUES (?, ?)",
+                        ("watchmode_catalog_reset_v1", now),
+                    )
+            # Upsert metadata first. Action rows are preserved after the one-time provider migration.
             for item in shows:
                 show_id = str(item["id"])
                 exists = self.conn.execute(

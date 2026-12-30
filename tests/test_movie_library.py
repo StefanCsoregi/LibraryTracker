@@ -1,4 +1,4 @@
-"""Tests for Movie of the Night pagination, availability and action scopes."""
+"""Tests for Watchmode pagination, provider mapping and movie-library persistence."""
 from __future__ import annotations
 
 import tempfile
@@ -8,7 +8,8 @@ from pathlib import Path
 from library_tracker.movie_library import (
     MovieApiError,
     MovieDatabase,
-    MovieOfTheNightClient,
+    WATCHMODE_PAGE_SIZE,
+    WatchmodeClient,
 )
 
 
@@ -20,7 +21,8 @@ class _Response:
 
     def raise_for_status(self):
         if self.status_code >= 400:
-            raise RuntimeError(f"HTTP {self.status_code}")
+            import requests
+            raise requests.HTTPError(f"HTTP {self.status_code}")
 
     def json(self):
         return self.payload
@@ -49,31 +51,104 @@ def _show(show_id, show_type="movie", title="Example"):
         "showType": show_type,
         "title": title,
         "releaseYear": 2024,
-        "genres": [{"id": "drama", "name": "Drama"}],
-        "imageSet": {},
+        "genres": ["Drama"],
+        "imageSet": {"verticalPoster": "https://example.test/poster.jpg"},
         "streamingOptions": {},
     }
 
 
-class TestMovieOfTheNightClient(unittest.TestCase):
-    def test_paginates_movies_and_series_without_show_type_filter(self):
+def _watchmode_details(title_id, title, title_type, source_id=1, source_name="Netflix"):
+    return {
+        "id": title_id,
+        "title": title,
+        "original_title": title,
+        "plot_overview": "A test overview",
+        "type": title_type,
+        "runtime_minutes": 100,
+        "year": 2024,
+        "end_year": None,
+        "genre_names": ["Drama", "Thriller"],
+        "poster": "https://example.test/poster.jpg",
+        "posterMedium": "https://example.test/poster-medium.jpg",
+        "posterLarge": "https://example.test/poster-large.jpg",
+        "backdrop": "https://example.test/backdrop.jpg",
+        "sources": [{
+            "source_id": source_id,
+            "name": source_name,
+            "type": "sub",
+            "region": "RO",
+            "web_url": "https://provider.example/title",
+        }],
+    }
+
+
+class TestWatchmodeClient(unittest.TestCase):
+    def test_lists_titles_in_250_item_pages_and_fetches_regional_sources(self):
+        sources = [
+            {"id": 1, "name": "Netflix", "regions": ["RO"]},
+            {"id": 2, "name": "Amazon Prime Video", "regions": ["RO"]},
+            {"id": 3, "name": "Max", "regions": ["RO"]},
+            {"id": 4, "name": "Disney+", "regions": ["RO"]},
+            {"id": 5, "name": "Rakuten TV", "regions": ["RO"]},
+        ]
         session = _Session([
-            _Response({"shows": [_show("tmdb:1", "movie")], "hasMore": True, "nextCursor": "cursor:1"}),
-            _Response({"shows": [_show("tmdb:2", "series")], "hasMore": False}),
+            _Response(sources),
+            _Response({
+                "titles": [
+                    {"id": 101, "title": "Example Movie", "type": "movie", "year": 2024},
+                    {"id": 202, "title": "Example Series", "type": "tv_series", "year": 2022},
+                ],
+                "page": 1, "total_results": 2, "total_pages": 1,
+            }),
+            _Response(_watchmode_details(101, "Example Movie", "movie", 1, "Netflix")),
+            _Response(_watchmode_details(202, "Example Series", "tv_series", 3, "Max")),
         ])
-        client = MovieOfTheNightClient("test-key", session=session, request_delay=0)
-        shows = client.fetch_country_shows("ro", ["netflix", "prime"])
-        self.assertEqual([x["showType"] for x in shows], ["movie", "series"])
-        self.assertNotIn("show_type", session.calls[0][1])
-        self.assertEqual(session.calls[0][1]["country"], "ro")
-        self.assertEqual(session.calls[0][1]["catalogs"], "netflix,prime")
-        self.assertEqual(session.calls[1][1]["cursor"], "cursor:1")
+        client = WatchmodeClient("test-key", session=session, request_delay=0)
+        shows = client.fetch_country_shows(
+            "ro", ["netflix", "prime", "hbo", "disney", "rakutentv"]
+        )
+
+        self.assertEqual(len(shows), 2)
+        self.assertEqual(shows[0]["id"], "watchmode:101")
+        self.assertEqual(shows[0]["showType"], "movie")
+        self.assertEqual(shows[1]["showType"], "series")
+        self.assertEqual(shows[0]["streamingOptions"]["ro"][0]["service"]["name"], "Netflix")
+        self.assertEqual(shows[1]["streamingOptions"]["ro"][0]["service"]["name"], "Max")
+
+        self.assertEqual(session.headers["X-API-Key"], "test-key")
+        self.assertEqual(session.calls[0][1], {"regions": "RO"})
+        list_params = session.calls[1][1]
+        self.assertEqual(list_params["regions"], "RO")
+        self.assertEqual(list_params["limit"], WATCHMODE_PAGE_SIZE)
+        self.assertEqual(list_params["limit"], 250)
+        self.assertEqual(list_params["source_ids"], "1,2,3,4,5")
+        self.assertEqual(list_params["types"], "movie,tv_series,tv_miniseries,tv_movie,short_film")
+        self.assertEqual(session.calls[2][1], {
+            "append_to_response": "sources", "regions": "RO"
+        })
+
+    def test_missing_provider_matches_fail_before_catalogue_is_reconciled(self):
+        session = _Session([_Response([{"id": 1, "name": "Netflix", "regions": ["RO"]}])])
+        client = WatchmodeClient("test-key", session=session, request_delay=0)
+        with self.assertRaises(MovieApiError):
+            client.fetch_country_shows("ro", ["unavailable-provider"])
 
     def test_incomplete_pagination_is_an_error(self):
-        session = _Session([_Response({"shows": [_show("tmdb:1")]})])
-        client = MovieOfTheNightClient("test-key", session=session, request_delay=0)
+        session = _Session([
+            _Response([{"id": 1, "name": "Netflix", "regions": ["RO"]}]),
+            _Response({"titles": [{"id": 101}], "page": 1}),
+        ])
+        client = WatchmodeClient("test-key", session=session, request_delay=0)
         with self.assertRaises(MovieApiError):
             client.fetch_country_shows("ro", ["netflix"])
+
+    def test_empty_catalogue_is_a_valid_complete_snapshot(self):
+        session = _Session([
+            _Response([{"id": 1, "name": "Netflix", "regions": ["RO"]}]),
+            _Response({"titles": [], "page": 1, "total_results": 0, "total_pages": 0}),
+        ])
+        client = WatchmodeClient("test-key", session=session, request_delay=0)
+        self.assertEqual(client.fetch_country_shows("ro", ["netflix"]), [])
 
 
 class TestMovieDatabase(unittest.TestCase):
@@ -81,15 +156,42 @@ class TestMovieDatabase(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             db = MovieDatabase(Path(tmp) / "library.db")
             try:
-                db.refresh_country("ro", ["netflix"], [_show("tmdb:1"), _show("tmdb:2", "series")])
-                db.refresh_country("gb", ["prime"], [_show("tmdb:2", "series")])
-                db.refresh_country("ro", ["netflix"], [_show("tmdb:1")])
+                db.refresh_country("ro", ["netflix"], [_show("watchmode:1"), _show("watchmode:2", "series")])
+                db.refresh_country("gb", ["prime"], [_show("watchmode:2", "series")])
+                db.refresh_country("ro", ["netflix"], [_show("watchmode:1")])
                 ro_rows, _ = db.search_shows(country="ro", availability="all")
                 gb_rows, _ = db.search_shows(country="gb", availability="all")
                 ro = {row["show_id"]: row["is_available"] for row in ro_rows}
                 gb = {row["show_id"]: row["is_available"] for row in gb_rows}
-                self.assertEqual(ro, {"tmdb:1": 1, "tmdb:2": 0})
-                self.assertEqual(gb, {"tmdb:2": 1})
+                self.assertEqual(ro, {"watchmode:1": 1, "watchmode:2": 0})
+                self.assertEqual(gb, {"watchmode:2": 1})
+            finally:
+                db.close()
+
+    def test_first_complete_watchmode_snapshot_clears_old_library_once(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            db = MovieDatabase(Path(tmp) / "library.db")
+            try:
+                db.refresh_country("ro", ["netflix"], [_show("legacy:1", title="Old provider title")])
+                db.set_action("legacy:1", "Like", user_id="alice", active=True)
+
+                db.refresh_country(
+                    "ro", ["netflix"], [_show("watchmode:101", title="New provider title")],
+                    clear_legacy_library_once=True,
+                )
+                rows, total = db.search_shows(country="ro")
+                self.assertEqual(total, 1)
+                self.assertEqual(rows[0]["show_id"], "watchmode:101")
+                self.assertEqual(rows[0]["title"], "New provider title")
+
+                db.set_action("watchmode:101", "Like", user_id="alice", active=True)
+                db.refresh_country(
+                    "ro", ["netflix"], [_show("watchmode:101", title="Updated title")],
+                    clear_legacy_library_once=True,
+                )
+                rows, _ = db.search_shows(country="ro", user_id="alice")
+                self.assertEqual(rows[0]["title"], "Updated title")
+                self.assertIn("Like", {a["action"] for a in __import__("json").loads(rows[0]["actions_json"])})
             finally:
                 db.close()
 
@@ -97,11 +199,11 @@ class TestMovieDatabase(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             db = MovieDatabase(Path(tmp) / "library.db")
             try:
-                db.refresh_country("ro", ["netflix"], [_show("tmdb:1")])
+                db.refresh_country("ro", ["netflix"], [_show("watchmode:1")])
                 db.register_action_type("Archived", "global")
                 db.register_action_type("Private note", "user")
-                self.assertTrue(db.set_action("tmdb:1", "Archived", user_id="alice", active=True))
-                self.assertTrue(db.set_action("tmdb:1", "Private note", user_id="alice", active=True))
+                self.assertTrue(db.set_action("watchmode:1", "Archived", user_id="alice", active=True))
+                self.assertTrue(db.set_action("watchmode:1", "Private note", user_id="alice", active=True))
                 alice, _ = db.search_shows(country="ro", user_id="alice")
                 bob, _ = db.search_shows(country="ro", user_id="bob")
                 alice_actions = {item["action"] for item in __import__("json").loads(alice[0]["actions_json"])}
@@ -115,11 +217,11 @@ class TestMovieDatabase(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             db = MovieDatabase(Path(tmp) / "library.db")
             try:
-                db.refresh_country("ro", ["netflix"], [_show("tmdb:1")])
+                db.refresh_country("ro", ["netflix"], [_show("watchmode:1")])
                 first_rows, _ = db.search_shows(country="ro")
                 first_added_at = first_rows[0]["added_at"]
                 self.assertTrue(first_added_at)
-                db.refresh_country("ro", ["netflix"], [_show("tmdb:1", title="Updated title")])
+                db.refresh_country("ro", ["netflix"], [_show("watchmode:1", title="Updated title")])
                 refreshed_rows, _ = db.search_shows(country="ro")
                 self.assertEqual(refreshed_rows[0]["added_at"], first_added_at)
                 self.assertEqual(refreshed_rows[0]["title"], "Updated title")
@@ -130,9 +232,9 @@ class TestMovieDatabase(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             db = MovieDatabase(Path(tmp) / "library.db")
             try:
-                db.refresh_country("ro", ["netflix"], [_show("tmdb:1")])
-                self.assertTrue(db.set_action("tmdb:1", "Seen", user_id="alice", active=True))
-                self.assertTrue(db.set_action("tmdb:1", "Like", user_id="alice", active=True))
+                db.refresh_country("ro", ["netflix"], [_show("watchmode:1")])
+                self.assertTrue(db.set_action("watchmode:1", "Seen", user_id="alice", active=True))
+                self.assertTrue(db.set_action("watchmode:1", "Like", user_id="alice", active=True))
                 alice, _ = db.search_shows(country="ro", user_id="alice")
                 bob, _ = db.search_shows(country="ro", user_id="bob")
                 alice_actions = {item["action"] for item in __import__("json").loads(alice[0]["actions_json"])}

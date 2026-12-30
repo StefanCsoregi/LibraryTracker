@@ -15,7 +15,7 @@ from .database import GameDatabase
 from .models import RefreshStats, utc_now
 from .movie_library import (
     MovieDatabase,
-    MovieOfTheNightClient,
+    WatchmodeClient,
     load_api_key_from_oci,
 )
 
@@ -113,21 +113,22 @@ def run_refresh(
         errors: list[str] = []
 
         try:
-            # Step 0: Refresh Movie of the Night before the Nintendo catalogue.
-            # Each country is reconciled only after every cursor page has completed.
+            # Step 0: Refresh Watchmode before the Nintendo catalogue.
+            # A country is reconciled only after every List Titles page and every title detail
+            # request (including regional streaming sources) has completed successfully.
             movie_cfg = config.movie_api
             movie_refresh_success = bool(movie_cfg.countries)
             if refresh_settings["movies"] and movie_cfg.enabled:
                 if not movie_cfg.api_key_secret_ocid:
                     msg = (
-                        "Movie of the Night refresh skipped: configure "
-                        "movie_of_the_night.api_key_secret_ocid or "
-                        "LIBRARY_TRACKER_MOVIE_API_SECRET_OCID."
+                        "Watchmode refresh skipped: configure "
+                        "watchmode.api_key_secret_ocid or "
+                        "LIBRARY_TRACKER_WATCHMODE_API_SECRET_OCID."
                     )
                     movie_refresh_success = False
                     errors.append(msg)
                     database.record_refresh_error(
-                        run_id=stats.run_id, stage="movie_of_the_night",
+                        run_id=stats.run_id, stage="watchmode",
                         message=msg, details="No OCI Vault secret OCID configured.",
                     )
                     logger.warning(msg)
@@ -136,7 +137,7 @@ def run_refresh(
                     movie_client = None
                     try:
                         api_key = load_api_key_from_oci(movie_cfg.api_key_secret_ocid)
-                        movie_client = MovieOfTheNightClient(
+                        movie_client = WatchmodeClient(
                             api_key,
                             base_url=movie_cfg.base_url,
                             timeout=movie_cfg.request_timeout_seconds,
@@ -147,32 +148,33 @@ def run_refresh(
                         for country in movie_cfg.countries:
                             try:
                                 country_shows = movie_client.fetch_country_shows(
-                                    country, movie_cfg.catalogs
+                                    country, movie_cfg.providers
                                 )
                                 added_shows, updated_shows = movie_db.refresh_country(
-                                    country, list(movie_cfg.catalogs), country_shows
+                                    country, list(movie_cfg.providers), country_shows,
+                                    clear_legacy_library_once=True,
                                 )
                                 logger.info(
-                                    "Movie of the Night country=%s completed: fetched=%d added=%d updated=%d",
+                                    "Watchmode country=%s completed: fetched=%d added=%d updated=%d",
                                     country, len(country_shows), added_shows, updated_shows,
                                 )
                             except Exception as exc:
-                                msg = f"Movie of the Night refresh failed for country {country}: {exc}"
+                                msg = f"Watchmode refresh failed for country {country}: {exc}"
                                 movie_refresh_success = False
                                 errors.append(msg)
                                 database.record_refresh_error(
                                     run_id=stats.run_id,
-                                    stage=f"movie_of_the_night:{country}",
+                                    stage=f"watchmode:{country}",
                                     message=msg,
-                                    details="Country availability was left unchanged because the refresh was incomplete.",
+                                    details="Country availability was left unchanged because the Watchmode snapshot was incomplete.",
                                 )
                                 logger.exception(msg)
                     except Exception as exc:
-                        msg = f"Movie of the Night API initialization failed: {exc}"
+                        msg = f"Watchmode API initialization failed: {exc}"
                         movie_refresh_success = False
                         errors.append(msg)
                         database.record_refresh_error(
-                            run_id=stats.run_id, stage="movie_of_the_night",
+                            run_id=stats.run_id, stage="watchmode",
                             message=msg, details="Nintendo catalogue refresh will continue.",
                         )
                         logger.exception(msg)
