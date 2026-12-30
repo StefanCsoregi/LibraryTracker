@@ -889,20 +889,6 @@ class GameDatabase:
             self._set_metadata_conn("refresh_movies_enabled", "1" if movies else "0", now_iso)
             self._set_metadata_conn("refresh_games_enabled", "1" if games else "0", now_iso)
 
-    def get_watchmode_details_enabled(self) -> bool:
-        """Return whether title-detail enrichment is enabled (enabled by default)."""
-        return self.get_metadata("watchmode_details_enabled") != "0"
-
-    def set_watchmode_details_enabled(self, enabled: bool) -> None:
-        self.set_metadata("watchmode_details_enabled", "1" if enabled else "0")
-
-    def get_watchmode_sources_enabled(self) -> bool:
-        """Return whether per-title streaming sources are fetched (enabled by default)."""
-        return self.get_metadata("watchmode_sources_enabled") != "0"
-
-    def set_watchmode_sources_enabled(self, enabled: bool) -> None:
-        self.set_metadata("watchmode_sources_enabled", "1" if enabled else "0")
-
     def get_last_movies_refresh_at(self) -> str | None:
         return self.get_metadata("last_movies_refresh_at")
 
