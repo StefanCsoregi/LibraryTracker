@@ -66,8 +66,8 @@ class TestConfig(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             cfg_file = Path(tmp) / "tmdb.yaml"
             cfg_file.write_text(
-                "tmdb:\\n  enabled: true\\n  access_token_secret_ocid: ocid1.vaultsecret.example\\n"
-                "  metadata_refresh_days: 14\\n  availability_refresh_hours: 12\\n",
+                "tmdb:\n  enabled: true\n  access_token_secret_ocid: ocid1.vaultsecret.example\n"
+                "  metadata_refresh_days: 14\n  availability_refresh_hours: 12\n",
                 encoding="utf-8",
             )
             cfg = load_config(cfg_file)
