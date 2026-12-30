@@ -525,6 +525,7 @@ def create_app(
             active_nav="movies",
             countries=list(app_config.movie_api.countries),
             default_country=app_config.movie_api.countries[0],
+            page_size=app_config.web.page_size,
         )
     
     @app.get("/api/shows")
