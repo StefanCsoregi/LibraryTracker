@@ -235,6 +235,11 @@ class GameDatabase:
                         if col_name == "lowest_price":
                             added_lowest_price = True
             self._conn.executescript(SCHEMA_SQL)
+            # Remove obsolete Admin controls left by earlier Watchmode integrations.
+            self._conn.execute(
+                "DELETE FROM app_metadata WHERE key IN (?, ?)",
+                ("watchmode_details_enabled", "watchmode_sources_enabled"),
+            )
             refresh_columns = {
                 row["name"] for row in self._conn.execute("PRAGMA table_info(refresh_runs)").fetchall()
             }
