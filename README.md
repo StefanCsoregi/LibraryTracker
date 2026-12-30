@@ -8,7 +8,7 @@ Built to run reliably on an **Oracle Cloud Always Free Linux VM** (ARM64 Ampere 
 
 ## Features
 
-- **Movies & series library:** imports Watchmode streaming availability before the Nintendo catalogue refresh. It queries Romania (`ro`) and the configured providers (Netflix, Prime Video, Max/HBO, Disney+, and Rakuten TV) using Watchmode source IDs. Store the Watchmode API key in OCI Vault and set `LIBRARY_TRACKER_WATCHMODE_API_SECRET_OCID`.
+- **Movies & series library:** Watchmode discovers movies and series listed for the configured Romanian streaming providers (Netflix, Prime Video, Max/HBO, Disney+, and Rakuten TV). TMDB supplies the detailed metadata and provider availability. Store the Watchmode API key and TMDB API Read Access Token in OCI Vault.
 - **Country-aware catalogue:** Watchmode is used only to discover movies and series available from the configured providers in Romania. A country snapshot is reconciled only after every 250-title List Titles page completes successfully; no per-title Watchmode Details or Sources requests are made.
 - **Library actions:** global `Seen` and `Bought` states, plus per-user `Like`, `Dislike`, `Neutral`, and `Save for later` actions for streaming shows.
 - **TMDB metadata and availability:** TMDB supplies the selected title metadata and Romanian streaming providers. Full metadata is fetched once, when a title is first added to the local library. Each subsequent daily refresh checks only provider availability. Provider categories include subscription, free, ads, rent, and buy. Configure a TMDB API Read Access Token in OCI Vault and set `tmdb.enabled: true`.
