@@ -5,6 +5,7 @@
   const countrySelect = document.getElementById("show-country");
   const typeSelect = document.getElementById("show-type");
   const availabilitySelect = document.getElementById("show-availability");
+  const actionSelect = document.getElementById("show-action");
   const list = document.getElementById("shows-list");
   const count = document.getElementById("shows-count");
   const pageLabel = document.getElementById("shows-page");
@@ -97,6 +98,7 @@
       q: searchInput.value.trim(),
       type: typeSelect.value,
       availability: availabilitySelect.value,
+      action: actionSelect.value,
       page: String(page)
     });
     try {
@@ -149,7 +151,7 @@
   searchInput.addEventListener("keydown", event => {
     if (event.key === "Enter") { event.preventDefault(); page = 1; loadShows(); }
   });
-  [countrySelect, typeSelect, availabilitySelect].forEach(el => el.addEventListener("change", () => { page = 1; loadShows(); }));
+  [countrySelect, typeSelect, availabilitySelect, actionSelect].forEach(el => el.addEventListener("change", () => { page = 1; loadShows(); }));
   previous.addEventListener("click", () => { if (page > 1) { page -= 1; loadShows(); } });
   next.addEventListener("click", () => { if (page < totalPages) { page += 1; loadShows(); } });
   loadShows();
