@@ -35,10 +35,11 @@
       </div>
 
       <div class="header-right">
-        <div class="refresh-chip" title="Last refresh timestamp in Europe/Bucharest">
-          <span class="refresh-dot {{ last_refresh_status or 'none' }}" aria-hidden="true"></span>
-          <span>Refreshed: <strong id="last-refresh-value" data-iso="{{ last_refresh_at or '' }}">{{ last_refresh_at or 'Never' }}</strong></span>
-        </div>
+        {% if active_nav in ['movies', 'library'] %}
+          <div class="refresh-chip" title="Last successful {% if active_nav == 'movies' %}Movies{% else %}Games{% endif %} refresh time (Europe/Bucharest)">
+            <span>{% if active_nav == 'movies' %}Movies{% else %}Games{% endif %} refreshed: <strong id="last-refresh-value" data-iso="{{ page_refresh_at or '' }}">{{ page_refresh_at or 'Never' }}</strong></span>
+          </div>
+        {% endif %}
         {% if is_admin %}
           <button type="button" class="refresh-action-btn" id="refresh-data-btn" title="Refresh data" aria-label="Refresh data">
             <svg viewBox="0 0 24 24" aria-hidden="true">
