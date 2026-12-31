@@ -323,6 +323,69 @@ class TestMovieDatabase(unittest.TestCase):
             finally:
                 db.close()
 
+    def test_movie_filters_support_type_availability_genre_provider_and_age_rating(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            db = MovieDatabase(Path(tmp) / "library.db")
+            try:
+                movie = _show("watchmode:movie", title="Drama movie")
+                movie.update({
+                    "genres": [{"id": 18, "name": "Drama"}],
+                    "ageRatings": [{"country": "RO", "releases": [{"certification": "AP-12"}]}],
+                    "streamingOptions": {"ro": [{
+                        "service": {
+                            "id": "8", "name": "Netflix",
+                            "logo": "https://image.test/netflix.png",
+                        },
+                        "type": "sub",
+                    }]},
+                })
+                series = _show("watchmode:series", show_type="series", title="Comedy series")
+                series.update({
+                    "genres": ["Comedy"],
+                    "ageRatings": [{"country": "RO", "rating": "16+"}],
+                    "streamingOptions": {"ro": [{
+                        "service": {"id": "9", "name": "Prime Video", "logo": "https://image.test/prime.png"},
+                        "type": "sub",
+                    }]},
+                })
+                db.refresh_country("ro", ["netflix", "prime"], [movie, series])
+
+                options = db.get_filter_options("ro")
+                self.assertEqual({item["name"] for item in options["genres"]}, {"Drama", "Comedy"})
+                self.assertEqual({item["value"] for item in options["providers"]}, {"8", "9"})
+                self.assertEqual({item["name"] for item in options["age_ratings"]}, {"AP-12", "16+"})
+                netflix = next(item for item in options["providers"] if item["value"] == "8")
+                self.assertEqual(netflix["logo"], "https://image.test/netflix.png")
+
+                rows, total = db.search_shows(
+                    country="ro",
+                    show_types=["movie"],
+                    availabilities=["available"],
+                    genres=["Drama"],
+                    providers=["8"],
+                    age_ratings=["AP-12"],
+                )
+                self.assertEqual(total, 1)
+                self.assertEqual(rows[0]["show_id"], "watchmode:movie")
+
+                empty, empty_total = db.search_shows(
+                    country="ro", show_types=[], availabilities=["available"]
+                )
+                self.assertEqual((empty, empty_total), ([], 0))
+            finally:
+                db.close()
+
+    def test_movie_action_list_has_only_requested_actions_in_display_order(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            db = MovieDatabase(Path(tmp) / "library.db")
+            try:
+                self.assertEqual(
+                    [item["action"] for item in db.list_action_types()],
+                    ["Like", "Dislike", "Neutral", "Save for later", "Seen"],
+                )
+            finally:
+                db.close()
+
     def test_global_seen_and_personal_like_are_separate(self):
         with tempfile.TemporaryDirectory() as tmp:
             db = MovieDatabase(Path(tmp) / "library.db")
