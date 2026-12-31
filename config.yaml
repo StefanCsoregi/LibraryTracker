@@ -47,6 +47,12 @@ watchmode:
   base_url: "https://api.watchmode.com/v1"
   countries: ["ro"]
   providers: ["netflix", "prime", "hbo", "disney", "rakutentv"]
+  provider_aliases:
+    netflix: ["netflix"]
+    prime: ["prime", "amazonprime", "amazonprimevideo", "primevideo"]
+    hbo: ["hbo", "hbomax", "max"]
+    disney: ["disney", "disneyplus"]
+    rakutentv: ["rakutentv"]
   # Maximum page size used for Watchmode catalogue pagination (API maximum: 250).
   page_size: 250
   request_timeout_seconds: 30
