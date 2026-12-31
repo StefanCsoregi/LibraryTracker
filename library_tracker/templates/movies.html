@@ -35,15 +35,17 @@
           <div class="check-list" id="filter-actions">
             <label class="check-item"><input type="checkbox" name="actions" value="No action" checked><span>No action</span></label>
             <label class="check-item"><input type="checkbox" name="actions" value="Like"><span>👍 Like</span></label>
+            <label class="check-item"><input type="checkbox" name="actions" value="Private like"><span>Like</span></label>
             <label class="check-item"><input type="checkbox" name="actions" value="Dislike"><span>👎 Dislike</span></label>
             <label class="check-item"><input type="checkbox" name="actions" value="Neutral"><span>😐 Neutral</span></label>
-            <label class="check-item"><input type="checkbox" name="actions" value="Save for later"><span>🔖 Save for later</span></label>
+            <label class="check-item"><input type="checkbox" name="actions" value="Save for later"><span>🔖 Later</span></label>
             <label class="check-item"><input type="checkbox" name="actions" value="Seen"><span>👁 Seen</span></label>
           </div>
         </div>
 
         <div class="filter-section">
           <p class="filter-heading">Genres</p>
+          <div class="filter-options-toolbar"><button type="button" data-filter-select="genres">Select all</button><button type="button" data-filter-clear="genres">Clear all</button></div>
           <div class="check-list scrollable" id="filter-genres"><span class="results-meta">Loading genres...</span></div>
         </div>
 
@@ -54,6 +56,7 @@
 
         <div class="filter-section">
           <p class="filter-heading">Age rating</p>
+          <div class="filter-options-toolbar"><button type="button" data-filter-select="age_ratings">Select all</button><button type="button" data-filter-clear="age_ratings">Clear all</button></div>
           <div class="check-list scrollable" id="filter-age-ratings"><span class="results-meta">Loading age ratings...</span></div>
         </div>
 
@@ -89,7 +92,9 @@
     defaultCountry: {{ default_country | tojson }},
     defaultTypes: ["movie"],
     defaultAvailability: ["available"],
-    defaultActions: ["No action"]
+    defaultActions: ["No action"],
+    configuredProviders: {{ configured_providers | tojson }},
+    providerAliases: {{ provider_aliases | tojson }}
   };
 </script>
 {% endblock %}

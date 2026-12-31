@@ -362,9 +362,13 @@ class TestWebApp(unittest.TestCase):
         self.assertRegex(page, r'name="availability" value="available" checked')
         self.assertRegex(page, r'name="availability" value="unavailable"(?! checked)')
         self.assertRegex(page, r'name="actions" value="No action" checked')
-        for action in ["Like", "Dislike", "Neutral", "Save for later", "Seen"]:
+        for action in ["Like", "Private like", "Dislike", "Neutral", "Save for later", "Seen"]:
             self.assertIn('value="' + action + '"', page)
         self.assertNotIn('value="Bought"', page)
+        self.assertIn('data-filter-select="genres"', page)
+        self.assertIn('data-filter-clear="genres"', page)
+        self.assertIn('data-filter-select="age_ratings"', page)
+        self.assertIn('data-filter-clear="age_ratings"', page)
 
     def test_movies_api_supports_multi_select_filters_and_returns_filter_options(self) -> None:
         self._login()
@@ -397,7 +401,7 @@ class TestWebApp(unittest.TestCase):
         self.assertEqual(payload["shows"][0]["age_ratings"][0]["releases"][0]["certification"], "AP-12")
         self.assertEqual(payload["filter_options"]["providers"][0]["logo"], "https://image.test/netflix.png")
         self.assertEqual([item["action"] for item in payload["action_types"]],
-                         ["Like", "Dislike", "Neutral", "Save for later", "Seen"])
+                         ["Like", "Private like", "Dislike", "Neutral", "Save for later", "Seen"])
 
     def test_header_shows_list_specific_refresh_dates_only_on_list_pages(self) -> None:
         self._login()

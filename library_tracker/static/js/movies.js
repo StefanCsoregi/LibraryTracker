@@ -14,9 +14,10 @@
   const toast = document.getElementById("toast");
   const ACTIONS = [
     { action: "Like", icon: "👍", label: "Like" },
+    { action: "Private like", icon: "💜", label: "Like" },
     { action: "Dislike", icon: "👎", label: "Dislike" },
     { action: "Neutral", icon: "😐", label: "Neutral" },
-    { action: "Save for later", icon: "🔖", label: "Save for later" },
+    { action: "Save for later", icon: "🔖", label: "Later" },
     { action: "Seen", icon: "👁", label: "Seen" }
   ];
   let page = 1;
@@ -47,6 +48,10 @@
     container.replaceChildren();
     if (!options.length) {
       container.append(el("span", "results-meta", "No options indexed yet."));
+      if (name === "genres" || name === "age_ratings") {
+        const toolbar = document.querySelector('[data-filter-select="' + name + '"]')?.parentElement;
+        if (toolbar) toolbar.hidden = true;
+      }
       return;
     }
     for (const option of options) {
@@ -69,6 +74,10 @@
       text.append(document.createTextNode(option.name || option.value));
       label.append(input, text);
       container.append(label);
+    }
+    if (name === "genres" || name === "age_ratings") {
+      const toolbar = document.querySelector('[data-filter-select="' + name + '"]')?.parentElement;
+      if (toolbar) toolbar.hidden = !options.length;
     }
   }
 
@@ -105,28 +114,47 @@
     return "";
   }
 
+  function normalizeProviderKey(value) {
+    return String(value || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+  }
+
   function getCountryProviders(show) {
     const streaming = show.streaming_options || {};
     const options = streaming[show.country || boot.defaultCountry] || [];
+    const configured = new Set((boot.configuredProviders || []).map(normalizeProviderKey));
+    const aliasToCanonical = new Map();
+    for (const [canonical, aliases] of Object.entries(boot.providerAliases || {})) {
+      for (const alias of [canonical, ...(aliases || [])]) aliasToCanonical.set(normalizeProviderKey(alias), canonical);
+    }
     const seen = new Set();
     return (Array.isArray(options) ? options : []).filter(option => {
       const service = option && option.service;
       if (!service) return false;
+      const serviceKey = normalizeProviderKey(service.name || service.id);
+      const canonical = aliasToCanonical.get(serviceKey);
+      if (configured.size && (!canonical || !configured.has(normalizeProviderKey(canonical)))) return false;
       const key = String(service.id || service.name || "");
       if (!key || seen.has(key)) return false;
       seen.add(key);
+      option._providerLink = option.link || option.url || service.link || service.url || "";
       return true;
-    }).map(option => option.service);
+    }).map(option => ({ ...option.service, providerLink: option._providerLink }));
+  }
+
+  function normalizeAgeRating(value) {
+    const raw = String(value || "").trim().toUpperCase();
+    const digits = raw.replace(/[^0-9]/g, "");
+    return digits || raw;
   }
 
   function getAgeRating(show) {
     const country = String(show.country || boot.defaultCountry || "").toUpperCase();
     for (const item of (Array.isArray(show.age_ratings) ? show.age_ratings : [])) {
       if (!item || String(item.country || "").toUpperCase() !== country) continue;
-      if (item.rating) return String(item.rating);
+      if (item.rating) return normalizeAgeRating(item.rating);
       const releases = Array.isArray(item.releases) ? item.releases : [];
       const certification = releases.find(release => release && release.certification);
-      if (certification) return String(certification.certification);
+      if (certification) return normalizeAgeRating(certification.certification);
     }
     return "";
   }
@@ -181,11 +209,36 @@
             logo.loading = "lazy";
             logo.onerror = () => {
               const fallback = el("span", "provider-name", provider.name || provider.id);
-              logo.replaceWith(fallback);
+              if (provider.providerLink) {
+                const link = el("a", "provider-card-link");
+                link.href = provider.providerLink;
+                link.target = "_blank";
+                link.rel = "noopener noreferrer";
+                link.title = provider.name || "";
+                link.append(fallback);
+                logo.replaceWith(link);
+              } else logo.replaceWith(fallback);
             };
-            providers.append(logo);
+            if (provider.providerLink) {
+              const link = el("a", "provider-card-link");
+              link.href = provider.providerLink;
+              link.target = "_blank";
+              link.rel = "noopener noreferrer";
+              link.title = provider.name || "";
+              link.append(logo);
+              providers.append(link);
+            } else providers.append(logo);
           } else {
-            providers.append(el("span", "provider-name", provider.name || provider.id));
+            const fallback = el("span", "provider-name", provider.name || provider.id);
+            if (provider.providerLink) {
+              const link = el("a", "provider-card-link");
+              link.href = provider.providerLink;
+              link.target = "_blank";
+              link.rel = "noopener noreferrer";
+              link.title = provider.name || "";
+              link.append(fallback);
+              providers.append(link);
+            } else providers.append(fallback);
           }
         }
       }
@@ -377,6 +430,16 @@
     } finally {
       button.disabled = false;
     }
+  });
+
+  document.querySelectorAll("[data-filter-select], [data-filter-clear]").forEach(button => {
+    button.addEventListener("click", () => {
+      const name = button.dataset.filterSelect || button.dataset.filterClear;
+      const selected = Boolean(button.dataset.filterSelect);
+      form.querySelectorAll('input[name="' + name + '"]').forEach(input => { input.checked = selected; });
+      page = 1;
+      loadShows();
+    });
   });
 
   form.addEventListener("submit", event => {

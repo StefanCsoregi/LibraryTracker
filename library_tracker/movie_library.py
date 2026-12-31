@@ -304,6 +304,7 @@ class MovieDatabase:
         self.conn = sqlite3.connect(str(self.path), timeout=30)
         self.conn.row_factory = sqlite3.Row
         self.conn.execute("PRAGMA busy_timeout = 30000")
+        self.conn.create_function("normalize_age_rating", 1, self._normalize_age_rating)
         self.init_schema()
 
     def close(self) -> None:
@@ -364,6 +365,11 @@ class MovieDatabase:
                     migration_key TEXT PRIMARY KEY,
                     applied_at TEXT NOT NULL
                 );
+                CREATE TABLE IF NOT EXISTS movie_filter_options (
+                    country TEXT PRIMARY KEY,
+                    options_json TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                );
                 CREATE TABLE IF NOT EXISTS library_action_types (
                     action TEXT PRIMARY KEY,
                     scope TEXT NOT NULL CHECK(scope IN ('global', 'user'))
@@ -374,7 +380,8 @@ class MovieDatabase:
                     ('Like', 'user'),
                     ('Dislike', 'user'),
                     ('Neutral', 'user'),
-                    ('Save for later', 'user');
+                    ('Save for later', 'user'),
+                    ('Private like', 'user');
                 CREATE TABLE IF NOT EXISTS library_item_actions (
                     item_type TEXT NOT NULL,
                     item_id TEXT NOT NULL,
@@ -394,11 +401,11 @@ class MovieDatabase:
             self.conn.execute("""
                 DELETE FROM library_item_actions
                 WHERE item_type='show'
-                  AND action NOT IN ('Like', 'Dislike', 'Neutral', 'Save for later', 'Seen')
+                  AND action NOT IN ('Like', 'Private like', 'Dislike', 'Neutral', 'Save for later', 'Seen')
             """)
             self.conn.execute("""
                 DELETE FROM library_action_types
-                WHERE action NOT IN ('Like', 'Dislike', 'Neutral', 'Save for later', 'Seen')
+                WHERE action NOT IN ('Like', 'Private like', 'Dislike', 'Neutral', 'Save for later', 'Seen')
             """)
             # Additive migrations keep existing SQLite databases intact.
             existing_columns = {
@@ -677,9 +684,26 @@ class MovieDatabase:
                 result[row["show_id"]] = dict(row)
         return result
 
-    def get_filter_options(self, country: str = "ro") -> dict[str, list[dict[str, str]]]:
-        """Collect distinct genres, providers (including logos), and regional age ratings."""
+    @staticmethod
+    def _normalize_age_rating(value: Any) -> str:
+        raw = str(value or "").strip().upper()
+        digits = "".join(character for character in raw if character.isdigit())
+        return digits or raw
+
+    def _collect_filter_options(
+        self, country: str = "ro", configured_providers: list[str] | tuple[str, ...] | None = None,
+        provider_aliases: dict[str, tuple[str, ...] | list[str]] | None = None,
+    ) -> dict[str, list[dict[str, str]]]:
+        """Collect distinct genres, configured providers, and normalized regional age ratings."""
         country_key = country.lower()
+        allowed: dict[str, str] = {}
+        if configured_providers is not None:
+            aliases = provider_aliases or {}
+            for provider in configured_providers:
+                key = "".join(ch for ch in str(provider).casefold() if ch.isalnum())
+                allowed[key] = str(provider)
+                for alias in aliases.get(provider, ()):
+                    allowed["".join(ch for ch in str(alias).casefold() if ch.isalnum())] = str(provider)
         rows = self.conn.execute("""
             SELECT s.genres_json, s.streaming_options_json, s.age_ratings_json
             FROM shows s JOIN show_availability a ON a.show_id = s.show_id
@@ -711,7 +735,12 @@ class MovieDatabase:
                 name = str(service.get("name") or service.get("id") or "").strip()
                 if not name:
                     continue
-                value = str(service.get("id") or name)
+                raw_names = [name, str(service.get("id") or "")]
+                normalized = ["".join(ch for ch in value.casefold() if ch.isalnum()) for value in raw_names]
+                configured = next((allowed[value] for value in normalized if value in allowed), None) if configured_providers is not None else name
+                if not configured:
+                    continue
+                value = str(service.get("id") or configured)
                 providers.setdefault(value, {"value": value, "name": name, "logo": str(service.get("logo") or "")})
                 if not providers[value]["logo"] and service.get("logo"):
                     providers[value]["logo"] = str(service["logo"])
@@ -724,10 +753,10 @@ class MovieDatabase:
                 if not isinstance(age_row, dict) or str(age_row.get("country") or "").upper() != country_key.upper():
                     continue
                 if age_row.get("rating"):
-                    regional_ratings.add(str(age_row["rating"]).strip())
+                    regional_ratings.add(self._normalize_age_rating(age_row["rating"]))
                 for release in age_row.get("releases") or []:
                     if isinstance(release, dict) and release.get("certification"):
-                        regional_ratings.add(str(release["certification"]).strip())
+                        regional_ratings.add(self._normalize_age_rating(release["certification"]))
             if regional_ratings:
                 age_ratings.update(regional_ratings)
             else:
@@ -739,6 +768,39 @@ class MovieDatabase:
             "providers": sorted(providers.values(), key=lambda item: item["name"].casefold()),
             "age_ratings": [{"value": value, "name": value} for value in sorted(age_ratings, key=lambda value: (value == "Unrated", value.casefold()))],
         }
+
+    def refresh_filter_options(
+        self, country: str, configured_providers: list[str] | tuple[str, ...],
+        provider_aliases: dict[str, tuple[str, ...] | list[str]] | None = None,
+    ) -> None:
+        """Rebuild and persist distinct filter options after a catalogue refresh."""
+        from datetime import datetime, timezone
+        options = self._collect_filter_options(country, configured_providers, provider_aliases)
+        now = datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+        with self.conn:
+            self.conn.execute(
+                """INSERT INTO movie_filter_options(country, options_json, updated_at)
+                   VALUES (?, ?, ?)
+                   ON CONFLICT(country) DO UPDATE SET options_json=excluded.options_json,
+                       updated_at=excluded.updated_at""",
+                (country.lower(), json.dumps(options, ensure_ascii=False), now),
+            )
+
+    def get_filter_options(
+        self, country: str = "ro", configured_providers: list[str] | tuple[str, ...] | None = None,
+        provider_aliases: dict[str, tuple[str, ...] | list[str]] | None = None,
+    ) -> dict[str, list[dict[str, str]]]:
+        row = self.conn.execute(
+            "SELECT options_json FROM movie_filter_options WHERE country=?", (country.lower(),)
+        ).fetchone()
+        if row:
+            try:
+                cached = json.loads(row["options_json"])
+                if isinstance(cached, dict):
+                    return cached
+            except (TypeError, ValueError):
+                pass
+        return self._collect_filter_options(country, configured_providers, provider_aliases)
 
     def search_shows(
         self, *, query: str = "", show_type: str = "", country: str = "ro",
@@ -832,10 +894,10 @@ class MovieDatabase:
                     rating_parts.append("""EXISTS (
                         SELECT 1 FROM json_each(s.age_ratings_json) age
                         WHERE UPPER(json_extract(age.value, '$.country')) = ?
-                          AND (LOWER(json_extract(age.value, '$.rating')) IN (""" + placeholders + """)
+                          AND (normalize_age_rating(json_extract(age.value, '$.rating')) IN (""" + ",".join("normalize_age_rating(?)" for _ in rating_values) + """)
                             OR EXISTS (
                               SELECT 1 FROM json_each(COALESCE(json_extract(age.value, '$.releases'), '[]')) rel
-                              WHERE LOWER(json_extract(rel.value, '$.certification')) IN (""" + placeholders + """)
+                              WHERE normalize_age_rating(json_extract(rel.value, '$.certification')) IN (""" + ",".join("normalize_age_rating(?)" for _ in rating_values) + """)
                             ))
                     )""")
                     params.append(country.upper())
@@ -890,6 +952,7 @@ class MovieDatabase:
         """Return the supported Movies actions in the order used by the card controls."""
         return [
             {"action": "Like", "scope": "user"},
+            {"action": "Private like", "scope": "user"},
             {"action": "Dislike", "scope": "user"},
             {"action": "Neutral", "scope": "user"},
             {"action": "Save for later", "scope": "user"},

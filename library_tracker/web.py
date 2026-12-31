@@ -803,6 +803,8 @@ def create_app(
             active_nav="movies",
             default_country=app_config.movie_api.countries[0],
             page_size=app_config.web.page_size,
+            configured_providers=list(app_config.movie_api.providers),
+            provider_aliases=app_config.movie_api.provider_aliases,
         )
     
     @app.get("/api/shows")
@@ -863,7 +865,11 @@ def create_app(
             "total": total,
             "page": page,
             "page_size": app_config.web.page_size,
-            "filter_options": movie_db.get_filter_options(country),
+            "filter_options": movie_db.get_filter_options(
+                country, list(app_config.movie_api.providers), app_config.movie_api.provider_aliases
+            ),
+            "configured_providers": list(app_config.movie_api.providers),
+            "provider_aliases": app_config.movie_api.provider_aliases,
             "action_types": movie_db.list_action_types(),
         })
 
