@@ -1630,11 +1630,21 @@ select {
 
 
 /* Movies filter bulk controls and clickable provider logos */
+.filter-heading-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+.filter-heading-row .filter-heading {
+  margin-bottom: 0;
+}
 .filter-options-toolbar {
   display: flex;
   justify-content: flex-end;
   gap: 0.65rem;
-  margin: -0.15rem 0 0.4rem;
+  margin: 0 0 0.4rem;
+  white-space: nowrap;
 }
 .filter-options-toolbar button {
   border: 0;
