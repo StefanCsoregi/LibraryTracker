@@ -59,12 +59,16 @@ watchmode:
   request_delay_seconds: 0.2
   max_retries: 3
   retry_backoff_seconds: 2.0
+
 tmdb:
   # TMDB provider availability is refreshed whenever Movies refresh is enabled.
   # Enable TMDB integration. Detailed metadata retrieval is additionally controlled by
   # the "Get detailed movie information from TMDB" checkbox in Admin.
   enabled: true
+  # OCI Vault secret OCID. The exact environment-variable name below can also be
+  # configured here; a non-empty environment variable takes precedence.
   access_token_secret_ocid: null
+  LIBRARY_TRACKER_TMDB_API_READ_ACCESS_TOKEN_SECRET_OCID: null
   base_url: "https://api.themoviedb.org/3"
   language: "en-US"
   request_timeout_seconds: 30
@@ -100,4 +104,3 @@ web:
     # Non-secret OCID of an OCI Vault secret containing the JSON user list.
     # Can also be set with LIBRARY_TRACKER_WEB_USERS_SECRET_OCID in the service environment.
     users_secret_ocid: ocid1.vaultsecret.oc1.eu-frankfurt-1.amaaaaaaa6zg52qavdzjoh46vupagcocr4fwjuxcqninjtixjmpkejxzuvza
-
