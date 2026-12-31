@@ -407,6 +407,74 @@ class TestMovieDatabase(unittest.TestCase):
             finally:
                 db.close()
 
+    def test_normalized_filter_indexes_track_catalogue_and_tmdb_updates(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            db = MovieDatabase(Path(tmp) / "library.db")
+            try:
+                show = _show("watchmode:indexed", title="Indexed movie")
+                show.update({
+                    "genres": [{"id": 18, "name": "Drama"}],
+                    "streamingOptions": {"ro": [{
+                        "service": {"id": "8", "name": "Netflix"},
+                        "type": "sub",
+                    }]},
+                    "ageRatings": [{"country": "RO", "releases": [{"certification": "AP-12"}]}],
+                })
+                db.refresh_country("ro", ["netflix"], [show])
+
+                self.assertEqual(
+                    db.conn.execute("SELECT genre_key FROM show_genres WHERE show_id=?",
+                                    ("watchmode:indexed",)).fetchone()["genre_key"],
+                    "drama",
+                )
+                self.assertEqual(
+                    db.conn.execute("SELECT provider_value FROM show_providers WHERE show_id=? AND country='ro'",
+                                    ("watchmode:indexed",)).fetchone()["provider_value"],
+                    "8",
+                )
+                self.assertEqual(
+                    db.conn.execute("SELECT rating FROM show_age_ratings WHERE show_id=? AND country='ro'",
+                                    ("watchmode:indexed",)).fetchone()["rating"],
+                    "12",
+                )
+
+                rows, total = db.search_shows(
+                    country="ro", genres=["DRAMA"], providers=["8"], age_ratings=["12"]
+                )
+                self.assertEqual(total, 1)
+                self.assertEqual(rows[0]["show_id"], "watchmode:indexed")
+
+                enriched = _show("watchmode:indexed", title="Indexed movie")
+                enriched.update({
+                    "tmdbMetadataCheckedAt": "2027-01-01T00:00:00Z",
+                    "providerAvailabilityFetched": True,
+                    "streamingOptions": {"ro": [{
+                        "service": {"id": "9", "name": "Prime Video"},
+                        "type": "sub",
+                    }]},
+                    "genres": ["Comedy"],
+                    "ageRatings": [{"country": "RO", "rating": "UNRATED"}],
+                })
+                self.assertEqual(db.update_tmdb_enrichment([enriched]), 1)
+
+                self.assertEqual(db.search_shows(country="ro", genres=["Drama"])[1], 0)
+                self.assertEqual(db.search_shows(country="ro", genres=["Comedy"])[1], 1)
+                self.assertEqual(db.search_shows(country="ro", providers=["8"])[1], 0)
+                self.assertEqual(db.search_shows(country="ro", providers=["9"])[1], 1)
+                self.assertEqual(db.search_shows(country="ro", age_ratings=["Unrated"])[1], 1)
+                self.assertEqual(db.search_shows(country="ro", age_ratings=["12"])[1], 0)
+
+                indexes = {
+                    row["name"] for row in db.conn.execute(
+                        "SELECT name FROM sqlite_master WHERE type='index'"
+                    ).fetchall()
+                }
+                self.assertIn("idx_show_genres_lookup", indexes)
+                self.assertIn("idx_show_providers_lookup", indexes)
+                self.assertIn("idx_show_age_ratings_lookup", indexes)
+            finally:
+                db.close()
+
     def test_age_rating_variants_normalize_to_the_same_numeric_value(self):
         variants = ["+12", "12", "12+", "AP-12", "AP - 12", "A.P. - 12", "A.P.-12", "PG-12", "N-12", "NC-12"]
         self.assertEqual({MovieDatabase._normalize_age_rating(value) for value in variants}, {"12"})

@@ -25,6 +25,9 @@
   let actionTypes = ACTIONS;
   let filterOptionsLoaded = false;
   let searchTimer = null;
+  let filterTimer = null;
+  let activeRequestController = null;
+  let requestSequence = 0;
   const initialParams = new URLSearchParams(window.location.search);
   let reloadAfterOptions = false;
 
@@ -396,18 +399,35 @@
     window.setTimeout(() => toast.classList.remove("visible"), 2500);
   }
 
+  function scheduleLoadShows(delay = 140) {
+    window.clearTimeout(filterTimer);
+    filterTimer = window.setTimeout(() => {
+      page = 1;
+      loadShows();
+    }, delay);
+  }
+
   async function loadShows() {
     updateActiveFilterCount();
     const params = buildParams();
     window.history.replaceState(null, "", window.location.pathname + "?" + params.toString());
     count.textContent = "Loading...";
+    if (activeRequestController) activeRequestController.abort();
+    const controller = new AbortController();
+    activeRequestController = controller;
+    const sequence = ++requestSequence;
     try {
-      const response = await fetch("/api/shows?" + params.toString(), { headers: { Accept: "application/json" } });
+      const response = await fetch("/api/shows?" + params.toString(), {
+        headers: { Accept: "application/json" },
+        signal: controller.signal
+      });
+      if (sequence !== requestSequence) return;
       if (response.status === 401) {
         window.location.href = "/login";
         return;
       }
       const data = await response.json();
+      if (sequence !== requestSequence) return;
       if (!response.ok) throw new Error(data.error || "Unable to load streaming library.");
       actionTypes = ACTIONS;
       hydrateFilterOptions(data.filter_options || {});
@@ -425,6 +445,7 @@
       previous.disabled = page <= 1;
       next.disabled = page >= totalPages;
     } catch (error) {
+      if (error.name === "AbortError" || sequence !== requestSequence) return;
       list.replaceChildren();
       count.textContent = error.message || "Unable to load streaming library.";
       pageLabel.textContent = "";
@@ -473,7 +494,7 @@
     page = 1;
     loadShows();
   });
-  form.addEventListener("change", () => { page = 1; loadShows(); });
+  form.addEventListener("change", () => scheduleLoadShows(140));
   searchInput.addEventListener("input", () => {
     window.clearTimeout(searchTimer);
     searchTimer = window.setTimeout(() => { page = 1; loadShows(); }, 260);

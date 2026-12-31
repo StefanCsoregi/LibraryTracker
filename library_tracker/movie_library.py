@@ -361,6 +361,29 @@ class MovieDatabase:
                 );
                 CREATE INDEX IF NOT EXISTS idx_show_availability_country
                     ON show_availability(country, is_available);
+                CREATE TABLE IF NOT EXISTS show_genres (
+                    show_id TEXT NOT NULL,
+                    genre_key TEXT NOT NULL,
+                    PRIMARY KEY(show_id, genre_key)
+                );
+                CREATE INDEX IF NOT EXISTS idx_show_genres_lookup
+                    ON show_genres(genre_key, show_id);
+                CREATE TABLE IF NOT EXISTS show_providers (
+                    show_id TEXT NOT NULL,
+                    country TEXT NOT NULL,
+                    provider_value TEXT NOT NULL,
+                    PRIMARY KEY(show_id, country, provider_value)
+                );
+                CREATE INDEX IF NOT EXISTS idx_show_providers_lookup
+                    ON show_providers(country, provider_value, show_id);
+                CREATE TABLE IF NOT EXISTS show_age_ratings (
+                    show_id TEXT NOT NULL,
+                    country TEXT NOT NULL,
+                    rating TEXT NOT NULL,
+                    PRIMARY KEY(show_id, country, rating)
+                );
+                CREATE INDEX IF NOT EXISTS idx_show_age_ratings_lookup
+                    ON show_age_ratings(country, rating, show_id);
                 CREATE TABLE IF NOT EXISTS movie_library_migrations (
                     migration_key TEXT PRIMARY KEY,
                     applied_at TEXT NOT NULL
@@ -434,6 +457,93 @@ class MovieDatabase:
             }.items():
                 if column not in existing_columns:
                     self.conn.execute(f"ALTER TABLE shows ADD COLUMN {column} {definition}")
+
+            # Build indexed filter data once for catalogues created before this migration.
+            migration_key = "normalized_movie_filter_indexes_v1"
+            migrated = self.conn.execute(
+                "SELECT 1 FROM movie_library_migrations WHERE migration_key=?",
+                (migration_key,),
+            ).fetchone()
+            if migrated is None:
+                for row in self.conn.execute("SELECT show_id FROM shows").fetchall():
+                    self._rebuild_show_filter_indexes(row["show_id"])
+                from datetime import datetime, timezone
+                applied_at = datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+                self.conn.execute(
+                    "INSERT INTO movie_library_migrations(migration_key, applied_at) VALUES (?, ?)",
+                    (migration_key, applied_at),
+                )
+
+    @staticmethod
+    def _json_value(value: Any, fallback: Any) -> Any:
+        try:
+            parsed = json.loads(value or "")
+            return parsed
+        except (TypeError, ValueError):
+            return fallback
+
+    def _rebuild_show_filter_indexes(self, show_id: str) -> None:
+        """Refresh normalized, indexed filter values from the persisted show metadata."""
+        row = self.conn.execute(
+            "SELECT genres_json, streaming_options_json, age_ratings_json FROM shows WHERE show_id=?",
+            (show_id,),
+        ).fetchone()
+        if row is None:
+            return
+
+        self.conn.execute("DELETE FROM show_genres WHERE show_id=?", (show_id,))
+        self.conn.execute("DELETE FROM show_providers WHERE show_id=?", (show_id,))
+        self.conn.execute("DELETE FROM show_age_ratings WHERE show_id=?", (show_id,))
+
+        genres = self._json_value(row["genres_json"], [])
+        genre_values = set()
+        for genre in genres if isinstance(genres, list) else []:
+            name = genre if isinstance(genre, str) else genre.get("name") if isinstance(genre, dict) else None
+            if name is not None and str(name).strip():
+                genre_values.add(str(name).strip().casefold())
+        self.conn.executemany(
+            "INSERT OR IGNORE INTO show_genres(show_id, genre_key) VALUES (?, ?)",
+            [(show_id, value) for value in genre_values],
+        )
+
+        streaming = self._json_value(row["streaming_options_json"], {})
+        provider_rows = set()
+        if isinstance(streaming, dict):
+            for country_key, options in streaming.items():
+                if not isinstance(options, list):
+                    continue
+                for option in options:
+                    service = option.get("service") if isinstance(option, dict) else None
+                    if not isinstance(service, dict):
+                        continue
+                    value = service.get("id") or service.get("name")
+                    if value is not None and str(value).strip():
+                        provider_rows.add((str(country_key).lower(), str(value).strip()))
+        self.conn.executemany(
+            "INSERT OR IGNORE INTO show_providers(show_id, country, provider_value) VALUES (?, ?, ?)",
+            [(show_id, country_key, value) for country_key, value in provider_rows],
+        )
+
+        age_rows = self._json_value(row["age_ratings_json"], [])
+        rating_rows = set()
+        for age_row in age_rows if isinstance(age_rows, list) else []:
+            if not isinstance(age_row, dict) or not age_row.get("country"):
+                continue
+            country_key = str(age_row["country"]).lower()
+            candidates = [age_row.get("rating")]
+            releases = age_row.get("releases") or []
+            if isinstance(releases, list):
+                candidates.extend(
+                    release.get("certification") for release in releases if isinstance(release, dict)
+                )
+            for candidate in candidates:
+                normalized = self._normalize_age_rating(candidate)
+                if normalized:
+                    rating_rows.add((country_key, normalized))
+        self.conn.executemany(
+            "INSERT OR IGNORE INTO show_age_ratings(show_id, country, rating) VALUES (?, ?, ?)",
+            [(show_id, country_key, rating) for country_key, rating in rating_rows],
+        )
 
     def refresh_country(
         self, country: str, catalogs: list[str], shows: list[dict[str, Any]],
@@ -562,6 +672,11 @@ class MovieDatabase:
                     int(provider_availability_fetched), int(provider_availability_fetched),
                     int(provider_availability_fetched),
                 ))
+            # Keep indexed filter values in sync with the final persisted metadata. This
+            # also preserves TMDB metadata when the Watchmode list-only response is sparse.
+            for show_id in set(ids):
+                self._rebuild_show_filter_indexes(show_id)
+
             # Only this country is reconciled, and only after all pages completed.
             self.conn.execute(
                 "UPDATE show_availability SET is_available=0, checked_at=? WHERE country=?",
@@ -641,6 +756,8 @@ class MovieDatabase:
                     WHERE show_id=?
                 """, values)
                 updated += cursor.rowcount
+                if cursor.rowcount:
+                    self._rebuild_show_filter_indexes(show_id)
         return updated
 
     def get_country_shows(self, country: str) -> list[dict[str, Any]]:
@@ -894,57 +1011,48 @@ class MovieDatabase:
                 clauses.append("0")
             else:
                 clauses.append("""EXISTS (
-                    SELECT 1 FROM json_each(s.genres_json) genre
-                    WHERE LOWER(CASE WHEN genre.type='object'
-                        THEN json_extract(genre.value, '$.name') ELSE genre.value END)
-                    IN (""" + ",".join("LOWER(?)" for _ in genres) + """)
+                    SELECT 1 FROM show_genres genre
+                    WHERE genre.show_id=s.show_id
+                      AND genre.genre_key IN (""" + ",".join("?" for _ in genres) + """)
                 )""")
-                params.extend(genres)
+                params.extend([str(value).strip().casefold() for value in genres])
 
         if providers is not None:
             if not providers:
                 clauses.append("0")
             else:
                 clauses.append("""EXISTS (
-                    SELECT 1 FROM json_each(COALESCE(json_extract(s.streaming_options_json, ?), '[]')) provider
-                    WHERE COALESCE(json_extract(provider.value, '$.service.id'),
-                                   json_extract(provider.value, '$.service.name'))
-                    IN (""" + ",".join("?" for _ in providers) + """)
+                    SELECT 1 FROM show_providers provider
+                    WHERE provider.show_id=s.show_id AND provider.country=?
+                      AND provider.provider_value IN (""" + ",".join("?" for _ in providers) + """)
                 )""")
-                params.append(f"$.{country.lower()}")
-                params.extend(providers)
+                params.append(country.lower())
+                params.extend([str(value) for value in providers])
 
         if age_ratings is not None:
             if not age_ratings:
                 clauses.append("0")
             else:
-                rating_values = [value for value in age_ratings if value != "Unrated"]
+                rating_values = [
+                    self._normalize_age_rating(value)
+                    for value in age_ratings if value != "Unrated"
+                ]
+                rating_values = [value for value in rating_values if value]
                 rating_parts: list[str] = []
                 if rating_values:
-                    placeholders = ",".join("LOWER(?)" for _ in rating_values)
                     rating_parts.append("""EXISTS (
-                        SELECT 1 FROM json_each(s.age_ratings_json) age
-                        WHERE UPPER(json_extract(age.value, '$.country')) = ?
-                          AND (normalize_age_rating(json_extract(age.value, '$.rating')) IN (""" + ",".join("normalize_age_rating(?)" for _ in rating_values) + """)
-                            OR EXISTS (
-                              SELECT 1 FROM json_each(COALESCE(json_extract(age.value, '$.releases'), '[]')) rel
-                              WHERE normalize_age_rating(json_extract(rel.value, '$.certification')) IN (""" + ",".join("normalize_age_rating(?)" for _ in rating_values) + """)
-                            ))
+                        SELECT 1 FROM show_age_ratings age
+                        WHERE age.show_id=s.show_id AND age.country=?
+                          AND age.rating IN (""" + ",".join("?" for _ in rating_values) + """)
                     )""")
-                    params.append(country.upper())
-                    params.extend(rating_values)
+                    params.append(country.lower())
                     params.extend(rating_values)
                 if "Unrated" in age_ratings:
                     rating_parts.append("""NOT EXISTS (
-                        SELECT 1 FROM json_each(s.age_ratings_json) age
-                        WHERE UPPER(json_extract(age.value, '$.country')) = ?
-                          AND (NULLIF(json_extract(age.value, '$.rating'), '') IS NOT NULL
-                            OR EXISTS (
-                              SELECT 1 FROM json_each(COALESCE(json_extract(age.value, '$.releases'), '[]')) rel
-                              WHERE NULLIF(json_extract(rel.value, '$.certification'), '') IS NOT NULL
-                            ))
+                        SELECT 1 FROM show_age_ratings age
+                        WHERE age.show_id=s.show_id AND age.country=?
                     )""")
-                    params.append(country.upper())
+                    params.append(country.lower())
                 clauses.append("(" + " OR ".join(rating_parts) + ")" if rating_parts else "0")
 
         where = " AND ".join(clauses)
