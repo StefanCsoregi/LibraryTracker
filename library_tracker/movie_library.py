@@ -741,7 +741,7 @@ class MovieDatabase:
                 if not configured:
                     continue
                 value = str(service.get("id") or configured)
-                providers.setdefault(value, {"value": value, "name": configured, "logo": str(service.get("logo") or "")})
+                providers.setdefault(value, {"value": value, "name": name, "logo": str(service.get("logo") or "")})
                 if not providers[value]["logo"] and service.get("logo"):
                     providers[value]["logo"] = str(service["logo"])
             try:
