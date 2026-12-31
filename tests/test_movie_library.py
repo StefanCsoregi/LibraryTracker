@@ -147,6 +147,38 @@ class TestMovieDatabase(unittest.TestCase):
             finally:
                 db.close()
 
+    def test_tmdb_enrichment_updates_only_tmdb_fields_and_provider_availability(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            db = MovieDatabase(Path(tmp) / "library.db")
+            try:
+                db.refresh_country("ro", ["netflix"], [_show("watchmode:tmdb", title="Watchmode title")])
+                enriched = _show("watchmode:tmdb", title="TMDB title")
+                enriched.update({
+                    "tmdbId": 123,
+                    "imdbId": "tt0000123",
+                    "originalTitle": "Original title",
+                    "overview": "TMDB overview",
+                    "releaseDate": "2020-01-02",
+                    "runtime": 120,
+                    "tmdbMetadataCheckedAt": "2026-12-31T10:00:00Z",
+                    "tmdbProviderAvailabilityCheckedAt": "2026-12-31T10:01:00Z",
+                    "providerAvailabilityFetched": True,
+                    "streamingOptions": {"ro": [{"service": {"name": "Netflix"}}]},
+                    "imageSet": {"verticalPoster": "https://image.test/poster.jpg"},
+                    "genres": [{"id": 18, "name": "Drama"}],
+                })
+                self.assertEqual(db.update_tmdb_enrichment([enriched]), 1)
+                rows, _ = db.search_shows(country="ro")
+                row = rows[0]
+                self.assertEqual(row["title"], "TMDB title")
+                self.assertEqual(row["original_title"], "Original title")
+                self.assertEqual(row["tmdb_id"], 123)
+                self.assertEqual(row["runtime"], 120)
+                self.assertIn("Netflix", row["streaming_options_json"])
+                self.assertIn("poster.jpg", row["image_set_json"])
+            finally:
+                db.close()
+
     def test_first_complete_watchmode_snapshot_clears_old_library_once(self):
         with tempfile.TemporaryDirectory() as tmp:
             db = MovieDatabase(Path(tmp) / "library.db")
