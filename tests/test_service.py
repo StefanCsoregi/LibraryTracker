@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from decimal import Decimal
 from pathlib import Path
 import tempfile
 import unittest
 
 from library_tracker.client import StoreApiError
-from library_tracker.config import AppConfig, DatabaseConfig, StoreApiConfig
+from library_tracker.config import DatabaseConfig, load_config
 from library_tracker.database import GameDatabase
 from library_tracker.models import GameRecord, PriceInfo, UserAction
 from library_tracker.service import _enrich_country_shows_with_tmdb, run_refresh
@@ -123,7 +124,7 @@ class TestRefreshService(unittest.TestCase):
     def test_refresh_stops_at_next_page_checkpoint_when_cancel_requested(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             db_path = Path(tmp) / "games.db"
-            cfg = AppConfig(database=DatabaseConfig(path=db_path))
+            cfg = replace(load_config(), database=DatabaseConfig(path=db_path))
             with GameDatabase(db_path) as db:
                 class _CancelAfterPageClient(_FakeClient):
                     def iter_game_pages(self, max_games=None):
@@ -228,10 +229,7 @@ class TestRefreshService(unittest.TestCase):
     def test_two_consecutive_refreshes_preserve_added_at_and_action(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             db_path = Path(tmp) / "games.db"
-            cfg = AppConfig(
-                api=StoreApiConfig(price_batch_size=50, request_delay_seconds=0),
-                database=DatabaseConfig(path=db_path),
-            )
+            cfg = replace(load_config(), api=replace(load_config().api, price_batch_size=50, request_delay_seconds=0), database=DatabaseConfig(path=db_path))
 
             client1 = _FakeClient(
                 pages=[
@@ -321,10 +319,7 @@ class TestRefreshService(unittest.TestCase):
     def test_partial_status_on_price_batch_error(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             db_path = Path(tmp) / "games.db"
-            cfg = AppConfig(
-                api=StoreApiConfig(price_batch_size=1, request_delay_seconds=0),
-                database=DatabaseConfig(path=db_path),
-            )
+            cfg = replace(load_config(), api=replace(load_config().api, price_batch_size=1, request_delay_seconds=0), database=DatabaseConfig(path=db_path))
 
             def flaky_prices(ids):
                 if ids == ["70010000000001"]:
