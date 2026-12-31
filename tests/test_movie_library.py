@@ -323,6 +323,37 @@ class TestMovieDatabase(unittest.TestCase):
             finally:
                 db.close()
 
+    def test_get_filter_options_persists_fallback_and_uses_cache_on_next_call(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            db = MovieDatabase(Path(tmp) / "library.db")
+            try:
+                show = _show("watchmode:cache-fallback", title="Cache fallback")
+                show.update({
+                    "genres": [{"id": 18, "name": "Drama"}],
+                    "streamingOptions": {"ro": [{
+                        "service": {"id": "8", "name": "Netflix", "logo": "https://image.test/netflix.png"},
+                        "type": "sub",
+                    }]},
+                    "ageRatings": [{"country": "RO", "releases": [{"certification": "AP-12"}]}],
+                })
+                db.refresh_country("ro", ["netflix"], [show])
+
+                first = db.get_filter_options("ro", ["netflix"])
+                cached_row = db.conn.execute(
+                    "SELECT options_json FROM movie_filter_options WHERE country='ro'"
+                ).fetchone()
+                self.assertIsNotNone(cached_row)
+                self.assertEqual(__import__("json").loads(cached_row["options_json"]), first)
+
+                def unexpected_rebuild(*args, **kwargs):
+                    raise AssertionError("Filter options should have been served from the persisted cache.")
+
+                db._collect_filter_options = unexpected_rebuild
+                second = db.get_filter_options("ro", ["netflix"])
+                self.assertEqual(second, first)
+            finally:
+                db.close()
+
     def test_movie_filters_support_type_availability_genre_provider_and_age_rating(self):
         with tempfile.TemporaryDirectory() as tmp:
             db = MovieDatabase(Path(tmp) / "library.db")
