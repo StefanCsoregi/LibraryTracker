@@ -80,6 +80,7 @@ class TMDBClient:
         max_retries: int,
         retry_backoff: float,
         request_delay: float,
+        user_agent: str,
         session: requests.Session | None = None,
     ) -> None:
         if not access_token.strip():
@@ -94,7 +95,7 @@ class TMDBClient:
         self.session.headers.update({
             "Authorization": f"Bearer {access_token.strip()}",
             "Accept": "application/json",
-            "User-Agent": "LibraryTracker/1.0 (+https://github.com/StefanCsoregi/LibraryTracker)",
+            "User-Agent": user_agent,
         })
 
     def close(self) -> None:
