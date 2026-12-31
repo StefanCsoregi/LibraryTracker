@@ -79,7 +79,7 @@ class TestWatchmodeClient(unittest.TestCase):
                 "page": 1, "total_results": 2, "total_pages": 1,
             }),
         ])
-        client = WatchmodeClient("test-key", base_url="https://api.watchmode.com/v1", timeout=30, max_retries=0, retry_backoff=0, request_delay=0, page_size=250, session=session)
+        client = WatchmodeClient("test-key", base_url="https://api.watchmode.com/v1", timeout=30, max_retries=0, retry_backoff=0, request_delay=0, page_size=250, user_agent="LibraryTracker/test", session=session)
         shows = client.fetch_country_shows(
             "ro", ["netflix", "prime", "hbo", "disney", "rakutentv"]
         )
@@ -107,7 +107,7 @@ class TestWatchmodeClient(unittest.TestCase):
 
     def test_missing_provider_matches_fail_before_catalogue_is_reconciled(self):
         session = _Session([_Response([{"id": 1, "name": "Netflix", "regions": ["RO"]}])])
-        client = WatchmodeClient("test-key", base_url="https://api.watchmode.com/v1", timeout=30, max_retries=0, retry_backoff=0, request_delay=0, page_size=250, session=session)
+        client = WatchmodeClient("test-key", base_url="https://api.watchmode.com/v1", timeout=30, max_retries=0, retry_backoff=0, request_delay=0, page_size=250, user_agent="LibraryTracker/test", session=session)
         with self.assertRaises(MovieApiError):
             client.fetch_country_shows("ro", ["unavailable-provider"])
 
@@ -116,7 +116,7 @@ class TestWatchmodeClient(unittest.TestCase):
             _Response([{"id": 1, "name": "Netflix", "regions": ["RO"]}]),
             _Response({"titles": [{"id": 101}], "page": 1}),
         ])
-        client = WatchmodeClient("test-key", base_url="https://api.watchmode.com/v1", timeout=30, max_retries=0, retry_backoff=0, request_delay=0, page_size=250, session=session)
+        client = WatchmodeClient("test-key", base_url="https://api.watchmode.com/v1", timeout=30, max_retries=0, retry_backoff=0, request_delay=0, page_size=250, user_agent="LibraryTracker/test", session=session)
         with self.assertRaises(MovieApiError):
             client.fetch_country_shows("ro", ["netflix"])
 
@@ -125,7 +125,7 @@ class TestWatchmodeClient(unittest.TestCase):
             _Response([{"id": 1, "name": "Netflix", "regions": ["RO"]}]),
             _Response({"titles": [], "page": 1, "total_results": 0, "total_pages": 0}),
         ])
-        client = WatchmodeClient("test-key", base_url="https://api.watchmode.com/v1", timeout=30, max_retries=0, retry_backoff=0, request_delay=0, page_size=250, session=session)
+        client = WatchmodeClient("test-key", base_url="https://api.watchmode.com/v1", timeout=30, max_retries=0, retry_backoff=0, request_delay=0, page_size=250, user_agent="LibraryTracker/test", session=session)
         self.assertEqual(client.fetch_country_shows("ro", ["netflix"]), [])
 
 
