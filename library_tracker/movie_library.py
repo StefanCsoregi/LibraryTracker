@@ -81,6 +81,7 @@ class WatchmodeClient:
         retry_backoff: float,
         request_delay: float,
         page_size: int,
+        user_agent: str,
         session: requests.Session | None = None,
     ) -> None:
         if not api_key.strip():
@@ -95,7 +96,7 @@ class WatchmodeClient:
         self.session.headers.update({
             "X-API-Key": api_key.strip(),
             "Accept": "application/json",
-            "User-Agent": "LibraryTracker/1.0 (+https://github.com/StefanCsoregi/LibraryTracker)",
+            "User-Agent": user_agent,
         })
 
     def close(self) -> None:
