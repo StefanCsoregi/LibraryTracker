@@ -61,8 +61,9 @@ watchmode:
   retry_backoff_seconds: 2.0
 tmdb:
   # TMDB provider availability is refreshed whenever Movies refresh is enabled.
-  # Detailed metadata retrieval is controlled by the "Get detailed movie information from TMDB"
-  # checkbox in Admin. Create an OCI Vault secret containing your TMDB API Read Access Token.
+  # Enable TMDB integration. Detailed metadata retrieval is additionally controlled by
+  # the "Get detailed movie information from TMDB" checkbox in Admin.
+  enabled: true
   access_token_secret_ocid: null
   base_url: "https://api.themoviedb.org/3"
   language: "en-US"
