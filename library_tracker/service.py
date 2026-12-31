@@ -28,14 +28,30 @@ def _enrich_country_shows_with_tmdb(
     movie_db: MovieDatabase,
     country: str,
     shows: list[dict],
+    database: GameDatabase | None = None,
+    cancel_check: Callable[[], None] | None = None,
 ) -> list[str]:
-    """Fetch full metadata for newly added shows and availability for every show."""
+    """Enrich after the Nintendo refresh, stopping metadata calls after 10 consecutive failures."""
     cached = movie_db.get_tmdb_identifiers([str(show["id"]) for show in shows])
     errors: list[str] = []
-    for show in shows:
+    try:
+        consecutive_errors = int(database.get_metadata("tmdb_consecutive_errors") or 0) if database else 0
+    except (TypeError, ValueError):
+        consecutive_errors = 0
+    metadata_circuit_open = consecutive_errors >= 10
+    total = len(shows)
+    logger.info("Starting TMDB enrichment for country=%s titles=%d", country, total)
+    for index, show in enumerate(shows, start=1):
+        if cancel_check is not None:
+            try:
+                cancel_check()
+            except RefreshCancelledError:
+                if index > 1 and hasattr(movie_db, "update_tmdb_enrichment"):
+                    movie_db.update_tmdb_enrichment(shows[:index - 1])
+                raise
         show_id = str(show["id"])
         state = cached.get(show_id)
-        is_new_title = state is None
+        needs_metadata = state is None or not state.get("tmdb_metadata_checked_at")
         if state:
             if not show.get("tmdbId") and state.get("tmdb_id"):
                 show["tmdbId"] = state["tmdb_id"]
@@ -43,23 +59,59 @@ def _enrich_country_shows_with_tmdb(
                 show["imdbId"] = state["imdb_id"]
         try:
             enriched = tmdb_client.enrich_show(
-                show,
-                country=country,
-                include_metadata=is_new_title,
+                show, country=country,
+                include_metadata=needs_metadata and not metadata_circuit_open,
                 include_providers=True,
             )
             show.update(enriched)
-            if enriched.get("tmdbEnrichmentErrors"):
-                errors.extend(
-                    f"{show.get('title')}: {message}"
-                    for message in enriched["tmdbEnrichmentErrors"]
-                )
+            if cancel_check is not None:
+                cancel_check()
+            failure_messages = enriched.get("tmdbEnrichmentErrors") or []
+            if failure_messages:
+                consecutive_errors += 1
+                errors.extend(f"{show.get('title')}: {message}" for message in failure_messages)
+            else:
+                consecutive_errors = 0
+        except RefreshCancelledError:
+            if hasattr(movie_db, "update_tmdb_enrichment"):
+                movie_db.update_tmdb_enrichment(shows[:index])
+            raise
         except Exception as exc:
+            consecutive_errors += 1
             errors.append(f"{show.get('title')}: {exc}")
             logger.warning("TMDB enrichment failed for %s (%s): %s", show.get("title"), show_id, exc)
+        if database is not None:
+            database.set_metadata("tmdb_consecutive_errors", str(consecutive_errors))
+        if consecutive_errors >= 10 and not metadata_circuit_open:
+            metadata_circuit_open = True
+            message = (
+                "TMDB detailed metadata retrieval stopped after 10 consecutive errors. "
+                "The remaining Watchmode titles were retained with their basic catalogue information."
+            )
+            errors.append(message)
+            logger.error(message)
         if tmdb_client.request_delay:
             time.sleep(tmdb_client.request_delay)
+        if index % 100 == 0 or index == total:
+            logger.info(
+                "TMDB enrichment progress country=%s processed=%d/%d consecutive_errors=%d metadata_stopped=%s",
+                country, index, total, consecutive_errors, metadata_circuit_open,
+            )
+    if hasattr(movie_db, "update_tmdb_enrichment"):
+        movie_db.update_tmdb_enrichment(shows)
+    logger.info(
+        "TMDB enrichment completed country=%s processed=%d errors=%d metadata_stopped=%s",
+        country, total, len(errors), metadata_circuit_open,
+    )
     return errors
+
+class RefreshCancelledError(RuntimeError):
+    """Raised when an administrator requests cancellation of an active refresh."""
+
+
+def _check_refresh_cancelled(database: GameDatabase) -> None:
+    if database.get_metadata("refresh_cancel_requested") == "1":
+        raise RefreshCancelledError("Refresh stopped by an administrator.")
 
 
 class RefreshAlreadyRunningError(RuntimeError):
@@ -128,6 +180,7 @@ def run_refresh(
 
         start_monotonic = time.monotonic()
         try:
+            database.set_metadata("refresh_cancel_requested", "0")
             stats = database.start_refresh_run(
                 trigger_type=trigger_type, started_at=utc_now()
             )
@@ -153,132 +206,104 @@ def run_refresh(
         errors: list[str] = []
 
         try:
-            # Step 0: Refresh Watchmode before the Nintendo catalogue.
-            # A country is reconciled only after every List Titles page and every title detail
-            # request (including regional streaming sources) has completed successfully.
+            _check_refresh_cancelled(database)
+            # Step 0: Fetch and persist the Watchmode catalogue only.
+            # TMDB enrichment is deliberately deferred until after Nintendo games and prices.
             movie_cfg = config.movie_api
+            pending_tmdb_countries: list[tuple[str, list[dict]]] = []
             movie_refresh_success = bool(movie_cfg.countries)
-            if refresh_settings["movies"] and movie_cfg.enabled:
+            if refresh_settings["movies"] and refresh_settings.get("watchmode", True) and movie_cfg.enabled:
                 if not movie_cfg.api_key_secret_ocid:
                     msg = (
-                        "Watchmode refresh skipped: configure "
-                        "watchmode.api_key_secret_ocid or "
+                        "Watchmode refresh skipped: configure watchmode.api_key_secret_ocid or "
                         "LIBRARY_TRACKER_WATCHMODE_API_SECRET_OCID."
                     )
                     movie_refresh_success = False
                     errors.append(msg)
                     database.record_refresh_error(
-                        run_id=stats.run_id, stage="watchmode",
-                        message=msg, details="No OCI Vault secret OCID configured.",
+                        run_id=stats.run_id, stage="watchmode", message=msg,
+                        details="No OCI Vault secret OCID configured.",
                     )
                     logger.warning(msg)
                 else:
                     movie_db = MovieDatabase(config.database.path)
                     movie_client = None
-                    tmdb_client = None
                     try:
                         api_key = load_api_key_from_oci(movie_cfg.api_key_secret_ocid)
                         movie_client = WatchmodeClient(
-                            api_key,
-                            base_url=movie_cfg.base_url,
+                            api_key, base_url=movie_cfg.base_url,
                             timeout=movie_cfg.request_timeout_seconds,
                             max_retries=movie_cfg.max_retries,
                             retry_backoff=movie_cfg.retry_backoff_seconds,
                             request_delay=movie_cfg.request_delay_seconds,
                         )
-                        tmdb_cfg = config.tmdb
-                        if tmdb_cfg.enabled:
-                            try:
-                                if not tmdb_cfg.access_token_secret_ocid:
-                                    raise ValueError(
-                                        "TMDB enrichment is enabled but no API Read Access Token secret is configured. "
-                                        "Set tmdb.access_token_secret_ocid or "
-                                        "LIBRARY_TRACKER_TMDB_API_READ_ACCESS_TOKEN_SECRET_OCID."
-                                    )
-                                token = load_tmdb_access_token_from_oci(tmdb_cfg.access_token_secret_ocid)
-                                tmdb_client = TMDBClient(
-                                    token,
-                                    base_url=tmdb_cfg.base_url,
-                                    language=tmdb_cfg.language,
-                                    timeout=tmdb_cfg.request_timeout_seconds,
-                                    max_retries=tmdb_cfg.max_retries,
-                                    retry_backoff=tmdb_cfg.retry_backoff_seconds,
-                                    request_delay=tmdb_cfg.request_delay_seconds,
-                                )
-                            except Exception as tmdb_init_exc:
-                                msg = f"TMDB enrichment initialization failed; Watchmode refresh will continue: {tmdb_init_exc}"
-                                errors.append(msg)
-                                database.record_refresh_error(
-                                    run_id=stats.run_id, stage="tmdb",
-                                    message=msg, details="TMDB enrichment was skipped; Watchmode refresh will continue.",
-                                )
-                                logger.exception(msg)
                         for country in movie_cfg.countries:
                             try:
+                                _check_refresh_cancelled(database)
                                 country_shows = movie_client.fetch_country_shows(
                                     country, movie_cfg.providers,
+                                    cancel_check=lambda: _check_refresh_cancelled(database),
                                 )
-                                if tmdb_client is not None:
-                                    tmdb_errors = _enrich_country_shows_with_tmdb(
-                                        tmdb_client, movie_db, country, country_shows
-                                    )
-                                    if tmdb_errors:
-                                        sample = "; ".join(tmdb_errors[:5])
-                                        msg = (
-                                            f"TMDB enrichment failed for {len(tmdb_errors)} title(s) "
-                                            f"in {country.upper()}; existing metadata was preserved. "
-                                            f"Examples: {sample}"
-                                        )
-                                        errors.append(msg)
-                                        database.record_refresh_error(
-                                            run_id=stats.run_id, stage=f"tmdb:{country}",
-                                            message=msg,
-                                            details="TMDB enrichment failures do not block the Watchmode catalogue snapshot.",
-                                        )
+                                _check_refresh_cancelled(database)
                                 added_shows, updated_shows = movie_db.refresh_country(
                                     country, list(movie_cfg.providers), country_shows,
                                     clear_legacy_library_once=True,
                                 )
+                                pending_tmdb_countries.append((country, country_shows))
                                 logger.info(
                                     "Watchmode country=%s completed: fetched=%d added=%d updated=%d",
                                     country, len(country_shows), added_shows, updated_shows,
                                 )
+                            except RefreshCancelledError:
+                                raise
                             except Exception as exc:
                                 msg = f"Watchmode refresh failed for country {country}: {exc}"
                                 movie_refresh_success = False
                                 errors.append(msg)
                                 database.record_refresh_error(
-                                    run_id=stats.run_id,
-                                    stage=f"watchmode:{country}",
+                                    run_id=stats.run_id, stage=f"watchmode:{country}",
                                     message=msg,
                                     details="Country availability was left unchanged because the Watchmode snapshot was incomplete.",
                                 )
                                 logger.exception(msg)
+                    except RefreshCancelledError:
+                        raise
                     except Exception as exc:
                         msg = f"Watchmode API initialization failed: {exc}"
                         movie_refresh_success = False
                         errors.append(msg)
                         database.record_refresh_error(
-                            run_id=stats.run_id, stage="watchmode",
-                            message=msg, details="Nintendo catalogue refresh will continue.",
+                            run_id=stats.run_id, stage="watchmode", message=msg,
+                            details="Nintendo catalogue refresh will continue.",
                         )
                         logger.exception(msg)
                     finally:
                         if movie_client is not None:
                             movie_client.close()
-                        if tmdb_client is not None:
-                            tmdb_client.close()
                         movie_db.close()
-                if movie_refresh_success:
-                    completed_at = utc_now().isoformat().replace("+00:00", "Z")
-                    database.set_metadata("last_movies_refresh_at", completed_at)
-                    stats.movies_refreshed = True
+            elif refresh_settings["movies"] and not refresh_settings.get("watchmode", True):
+                # Watchmode is disabled, but TMDB can still refresh metadata/provider data
+                # for titles already present in the local country catalogue.
+                movie_db = MovieDatabase(config.database.path)
+                try:
+                    for country in movie_cfg.countries:
+                        country_shows = movie_db.get_country_shows(country)
+                        if country_shows:
+                            pending_tmdb_countries.append((country, country_shows))
+                    logger.info(
+                        "Watchmode disabled in Admin settings; skipping Watchmode requests and "
+                        "queuing %d existing title(s) for TMDB-only enrichment.",
+                        sum(len(items) for _, items in pending_tmdb_countries),
+                    )
+                finally:
+                    movie_db.close()
 
             if refresh_settings["games"]:
                 # Step 1: Paginate through Nintendo search endpoint and upsert page by page (low memory usage)
                 for total_found, page_start, games_page in api_client.iter_game_pages(
                     max_games=max_games
                 ):
+                    _check_refresh_cancelled(database)
                     stats.total_found = total_found
                     stats.games_fetched += len(games_page)
                     added, updated = database.upsert_games(games_page)
@@ -326,10 +351,12 @@ def run_refresh(
                     total_batches = (len(fetched_nsuids) + batch_size - 1) // batch_size
     
                     for batch_idx in range(0, len(fetched_nsuids), batch_size):
+                        _check_refresh_cancelled(database)
                         batch = fetched_nsuids[batch_idx : batch_idx + batch_size]
                         batch_num = (batch_idx // batch_size) + 1
                         try:
                             prices = api_client.fetch_prices_batch(batch)
+                            _check_refresh_cancelled(database)
                             updated_rows, not_found = database.update_prices(
                                 prices,
                                 queried_nsuids=batch,
@@ -371,10 +398,79 @@ def run_refresh(
                 database.set_metadata("last_games_refresh_at", completed_at)
                 stats.games_refreshed = True
 
+            # Step 2: Enrich the already-persisted Watchmode catalogue with TMDB,
+            # only after Nintendo catalogue and pricing work has completed.
+            if pending_tmdb_countries and config.tmdb.enabled:
+                tmdb_cfg = config.tmdb
+                tmdb_client = None
+                movie_db = MovieDatabase(config.database.path)
+                try:
+                    if not tmdb_cfg.access_token_secret_ocid:
+                        raise ValueError(
+                            "TMDB enrichment is enabled but no API Read Access Token secret is configured. "
+                            "Set tmdb.access_token_secret_ocid or "
+                            "LIBRARY_TRACKER_TMDB_API_READ_ACCESS_TOKEN_SECRET_OCID."
+                        )
+                    token = load_tmdb_access_token_from_oci(tmdb_cfg.access_token_secret_ocid)
+                    tmdb_client = TMDBClient(
+                        token, base_url=tmdb_cfg.base_url, language=tmdb_cfg.language,
+                        timeout=tmdb_cfg.request_timeout_seconds,
+                        max_retries=tmdb_cfg.max_retries,
+                        retry_backoff=tmdb_cfg.retry_backoff_seconds,
+                        request_delay=tmdb_cfg.request_delay_seconds,
+                    )
+                    for country, country_shows in pending_tmdb_countries:
+                        _check_refresh_cancelled(database)
+                        tmdb_errors = _enrich_country_shows_with_tmdb(
+                            tmdb_client, movie_db, country, country_shows, database=database,
+                            cancel_check=lambda: _check_refresh_cancelled(database),
+                        )
+                        if tmdb_errors:
+                            sample = "; ".join(tmdb_errors[:5])
+                            msg = (
+                                f"TMDB enrichment failed or was stopped for {len(tmdb_errors)} item(s) "
+                                f"in {country.upper()}. Examples: {sample}"
+                            )
+                            errors.append(msg)
+                            database.record_refresh_error(
+                                run_id=stats.run_id, stage=f"tmdb:{country}",
+                                message=msg,
+                                details="Watchmode catalogue data and existing TMDB metadata were preserved.",
+                            )
+                except RefreshCancelledError:
+                    raise
+                except Exception as tmdb_exc:
+                    msg = f"TMDB enrichment initialization failed: {tmdb_exc}"
+                    errors.append(msg)
+                    database.record_refresh_error(
+                        run_id=stats.run_id, stage="tmdb", message=msg,
+                        details="Watchmode catalogue data and Nintendo refresh completed independently.",
+                    )
+                    logger.exception(msg)
+                finally:
+                    if tmdb_client is not None:
+                        tmdb_client.close()
+                    movie_db.close()
+
+            if movie_refresh_success and pending_tmdb_countries:
+                completed_at = utc_now().isoformat().replace("+00:00", "Z")
+                database.set_metadata("last_movies_refresh_at", completed_at)
+                stats.movies_refreshed = True
+
             stats.status = "partial" if errors else "success"
             if errors:
                 stats.error_message = "; ".join(errors[:5])
 
+        except RefreshCancelledError as exc:
+            stats.status = "cancelled"
+            stats.error_message = str(exc)
+            database.record_refresh_error(
+                run_id=stats.run_id,
+                stage="refresh-cancelled",
+                message=str(exc),
+                details="The refresh stopped at the next safe checkpoint. Data already saved remains available.",
+            )
+            logger.warning("Refresh run %s cancelled: %s", stats.run_id, exc)
         except Exception as exc:
             stats.status = "failed"
             stats.error_message = str(exc)
@@ -387,6 +483,7 @@ def run_refresh(
             logger.exception("Refresh run %s failed: %s", stats.run_id, exc)
             raise
         finally:
+            database.set_metadata("refresh_cancel_requested", "0")
             stats.duration_seconds = round(time.monotonic() - start_monotonic, 2)
             database.finish_refresh_run(stats, finished_at=utc_now())
             logger.info(

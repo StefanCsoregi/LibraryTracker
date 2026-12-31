@@ -370,28 +370,56 @@ class TestWebApp(unittest.TestCase):
         self.assertEqual(page.status_code, 200)
         self.assertIn(b'id="refresh-movies-toggle" checked', page.data)
         self.assertIn(b'id="refresh-games-toggle" checked', page.data)
+        self.assertIn(b'id="refresh-watchmode-toggle" checked', page.data)
+        self.assertIn(b'id="stop-refresh-button"', page.data)
         self.assertNotIn(b"watchmode-details-toggle", page.data)
         self.assertNotIn(b"watchmode-sources-toggle", page.data)
         self.assertEqual(page.data.count(b'<header class="site-header">'), 1)
 
         response = self.client.post(
             "/api/admin/refresh-settings",
-            json={"movies": False, "games": True},
+            json={"movies": False, "games": True, "watchmode": False},
             headers={"X-CSRF-Token": csrf},
         )
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.get_json(), {"settings": {"movies": False, "games": True}})
+        self.assertEqual(response.get_json(), {"settings": {"movies": False, "games": True, "watchmode": False}})
         with GameDatabase(self.db_path) as db:
-            self.assertEqual(db.get_refresh_settings(), {"movies": False, "games": True})
+            self.assertEqual(db.get_refresh_settings(), {"movies": False, "games": True, "watchmode": False})
 
         self.client.post("/logout", data={"csrf_token": csrf})
         reader_csrf = self._login("reader", "reader-test-password")
         denied = self.client.post(
             "/api/admin/refresh-settings",
-            json={"movies": True, "games": False},
+            json={"movies": True, "games": False, "watchmode": True},
             headers={"X-CSRF-Token": reader_csrf},
         )
         self.assertEqual(denied.status_code, 403)
+
+    def test_admin_can_request_stop_of_active_refresh(self) -> None:
+        csrf = self._login()
+        with patch("library_tracker.web.is_refresh_running", return_value=True):
+            response = self.client.post(
+                "/api/admin/stop-refresh",
+                headers={"X-CSRF-Token": csrf},
+            )
+        self.assertEqual(response.status_code, 202)
+        self.assertEqual(response.get_json()["status"], "stop_requested")
+        with GameDatabase(self.db_path) as db:
+            self.assertEqual(db.get_metadata("refresh_cancel_requested"), "1")
+
+        self.client.post("/logout", data={"csrf_token": csrf})
+        reader_csrf = self._login("reader", "reader-test-password")
+        with patch("library_tracker.web.is_refresh_running", return_value=True):
+            denied = self.client.post(
+                "/api/admin/stop-refresh",
+                headers={"X-CSRF-Token": reader_csrf},
+            )
+        self.assertEqual(denied.status_code, 403)
+
+    def test_admin_stop_refresh_requires_csrf(self) -> None:
+        self._login()
+        response = self.client.post("/api/admin/stop-refresh")
+        self.assertEqual(response.status_code, 403)
 
     def test_admin_can_trigger_manual_refresh_and_readers_cannot(self) -> None:
         csrf = self._login()

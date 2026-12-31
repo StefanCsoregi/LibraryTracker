@@ -84,6 +84,63 @@ class TestRefreshService(unittest.TestCase):
         self.assertEqual(tmdb.calls[1]["tmdb_id"], 202)
         self.assertIn("tmdbProviderAvailabilityCheckedAt", shows[1])
 
+    def test_tmdb_stops_new_metadata_requests_after_ten_consecutive_errors(self) -> None:
+        class _ErrorDatabase:
+            def __init__(self):
+                self.values = {"tmdb_consecutive_errors": "0"}
+
+            def get_metadata(self, key):
+                return self.values.get(key)
+
+            def set_metadata(self, key, value):
+                self.values[key] = value
+
+        class _FailingTmdbClient:
+            request_delay = 0
+
+            def __init__(self):
+                self.calls = []
+
+            def enrich_show(self, show, *, country, include_metadata, include_providers):
+                self.calls.append(include_metadata)
+                return {"tmdbEnrichmentErrors": ["metadata request failed"]} if include_metadata else {}
+
+        tmdb = _FailingTmdbClient()
+        state = _ErrorDatabase()
+        shows = [
+            {"id": f"watchmode:{index}", "title": f"Title {index}", "showType": "movie"}
+            for index in range(12)
+        ]
+
+        errors = _enrich_country_shows_with_tmdb(
+            tmdb, _FakeMovieDatabase(), "ro", shows, database=state
+        )
+
+        self.assertEqual(tmdb.calls, [True] * 10 + [False] * 2)
+        self.assertEqual(state.values["tmdb_consecutive_errors"], "0")
+        self.assertTrue(any("stopped after 10 consecutive errors" in item for item in errors))
+
+    def test_refresh_stops_at_next_page_checkpoint_when_cancel_requested(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            db_path = Path(tmp) / "games.db"
+            cfg = AppConfig(database=DatabaseConfig(path=db_path))
+            with GameDatabase(db_path) as db:
+                class _CancelAfterPageClient(_FakeClient):
+                    def iter_game_pages(self, max_games=None):
+                        db.set_metadata("refresh_cancel_requested", "1")
+                        yield (1, 0, [GameRecord(fs_id="1", title="Fetched before stop")])
+
+                client = _CancelAfterPageClient(
+                    pages=[],
+                    prices_by_batch=lambda _nsuids: [],
+                )
+                stats = run_refresh(cfg, client=client, db=db)
+                self.assertEqual(stats.status, "cancelled")
+                self.assertEqual(db.get_metadata("refresh_cancel_requested"), "0")
+                self.assertEqual(db.count_games(), 0)
+                errors = db.get_refresh_errors(unread_only=False, limit=10)
+                self.assertTrue(any(item["stage"] == "refresh-cancelled" for item in errors))
+
     def test_refresh_creates_backup_before_recording_run(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             db_path = Path(tmp) / "games.db"

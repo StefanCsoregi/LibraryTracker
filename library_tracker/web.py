@@ -451,6 +451,26 @@ def create_app(
             last_games_refresh_at=db.get_last_games_refresh_at(),
         )
 
+    @app.post("/api/admin/stop-refresh")
+    @admin_required
+    def api_admin_stop_refresh() -> Any:
+        if not _validate_csrf():
+            return jsonify({"error": "Invalid CSRF token."}), 403
+        with refresh_state_lock:
+            web_refresh_active = refresh_state["in_progress"]
+        if not web_refresh_active and not is_refresh_running(app_config):
+            return jsonify({
+                "status": "not_running",
+                "message": "There is no active data refresh to stop.",
+            }), 409
+        db = get_db()
+        db.set_metadata("refresh_cancel_requested", "1")
+        app.logger.warning("Administrator %s requested cancellation of the active data refresh.", session.get("username", ""))
+        return jsonify({
+            "status": "stop_requested",
+            "message": "Stop requested. The refresh will stop at its next safe checkpoint.",
+        }), 202
+
     @app.post("/api/admin/refresh-settings")
     @admin_required
     def api_admin_refresh_settings() -> Any:
@@ -459,10 +479,17 @@ def create_app(
         payload = request.get_json(silent=True) or {}
         movies_enabled = payload.get("movies")
         games_enabled = payload.get("games")
-        if not isinstance(movies_enabled, bool) or not isinstance(games_enabled, bool):
-            return jsonify({"error": "Both movies and games must be boolean values."}), 400
+        watchmode_enabled = payload.get("watchmode")
+        if (
+            not isinstance(movies_enabled, bool)
+            or not isinstance(games_enabled, bool)
+            or not isinstance(watchmode_enabled, bool)
+        ):
+            return jsonify({"error": "Movies, games, and Watchmode must be boolean values."}), 400
         db = get_db()
-        db.set_refresh_settings(movies=movies_enabled, games=games_enabled)
+        db.set_refresh_settings(
+            movies=movies_enabled, games=games_enabled, watchmode=watchmode_enabled
+        )
         return jsonify({"settings": db.get_refresh_settings()})
 
     @app.post("/api/admin/server-action")

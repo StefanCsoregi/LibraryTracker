@@ -11,7 +11,7 @@ import logging
 import sqlite3
 import time
 from pathlib import Path
-from typing import Any, Iterable
+from typing import Any, Callable, Iterable
 
 import requests
 
@@ -173,12 +173,25 @@ class WatchmodeClient:
         return source_ids, [provider for provider, ids in matches.items() if ids]
 
     def iter_country_title_pages(
-        self, country: str, source_ids: list[int]
+        self, country: str, source_ids: list[int],
+        cancel_check: Callable[[], None] | None = None,
     ):
         """Yield every Watchmode List Titles page; fail rather than accept a truncated snapshot."""
         page = 1
         total_pages: int | None = None
+        logger.info(
+            "Watchmode pagination started for %s: %d streaming source(s), page size %d.",
+            country.upper(), len(source_ids), WATCHMODE_PAGE_SIZE,
+        )
         while total_pages is None or page <= total_pages:
+            if cancel_check is not None:
+                cancel_check()
+            logger.info(
+                "Fetching Watchmode catalogue page %d%s for %s.",
+                page,
+                f"/{total_pages}" if total_pages is not None else "",
+                country.upper(),
+            )
             payload = self._get_json("/list-titles/", {
                 "regions": country.upper(),
                 "types": "movie,tv_series,tv_miniseries,tv_movie,short_film",
@@ -203,8 +216,16 @@ class WatchmodeClient:
                 return
             if total_pages is None:
                 total_pages = reported_total
+                logger.info(
+                    "Watchmode reports %d catalogue page(s) for %s.",
+                    total_pages, country.upper(),
+                )
             elif reported_total != total_pages:
                 raise MovieApiError("Watchmode total_pages changed during pagination.")
+            logger.info(
+                "Received Watchmode catalogue page %d/%d for %s: %d title record(s).",
+                page, total_pages, country.upper(), len(payload["titles"]),
+            )
             yield payload["titles"]
             if page < total_pages and self.request_delay:
                 time.sleep(self.request_delay)
@@ -214,19 +235,34 @@ class WatchmodeClient:
         self,
         country: str,
         providers: Iterable[str],
+        cancel_check: Callable[[], None] | None = None,
     ) -> list[dict[str, Any]]:
         """Fetch the Romanian Watchmode catalogue using List Titles only.
 
         Per-title details and source lookups are deliberately not used. TMDB
         enriches new library entries and refreshes provider availability.
         """
+        if cancel_check is not None:
+            cancel_check()
         source_ids, matched_providers = self._resolve_provider_ids(country, providers)
+        logger.info(
+            "Resolved Watchmode streaming sources for %s: %s (configured providers matched: %s).",
+            country.upper(),
+            ", ".join(str(source_id) for source_id in source_ids),
+            ", ".join(matched_providers) or "none",
+        )
+        if cancel_check is not None:
+            cancel_check()
         title_records: dict[int, dict[str, Any]] = {}
-        for page in self.iter_country_title_pages(country, source_ids):
+        for page in self.iter_country_title_pages(country, source_ids, cancel_check=cancel_check):
             for item in page:
                 if not isinstance(item, dict) or not isinstance(item.get("id"), int):
                     raise MovieApiError("Watchmode returned a title without a valid numeric id.")
                 title_records[int(item["id"])] = item
+        logger.info(
+            "Finished Watchmode pagination for %s: %d unique title(s) received.",
+            country.upper(), len(title_records),
+        )
 
         shows: list[dict[str, Any]] = []
         for title_id, listed_title in title_records.items():
@@ -527,6 +563,97 @@ class MovieDatabase:
                 """, (show_id, country, json.dumps(catalogs), now))
         return added, updated
 
+    def update_tmdb_enrichment(self, shows: list[dict[str, Any]]) -> int:
+        """Persist TMDB enrichment without reconciling Watchmode availability or user actions."""
+        from datetime import datetime, timezone
+
+        now = datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+        updated = 0
+        with self.conn:
+            for item in shows:
+                show_id = str(item["id"])
+                metadata_fetched = bool(item.get("tmdbMetadataCheckedAt"))
+                provider_fetched = bool(item.get("providerAvailabilityFetched"))
+                metadata_value = lambda key: item.get(key) if metadata_fetched else None
+                streaming = item.get("streamingOptions") if provider_fetched else None
+                values = (
+                    item.get("tmdbId"), item.get("imdbId"),
+                    metadata_value("title"), metadata_value("originalTitle"),
+                    metadata_value("overview"), metadata_value("releaseYear"),
+                    metadata_value("firstAirYear"), metadata_value("lastAirYear"),
+                    metadata_value("runtime"), metadata_value("releaseDate"),
+                    metadata_value("firstAirDate"), metadata_value("lastAirDate"),
+                    metadata_value("status"), metadata_value("originalLanguage"),
+                    json.dumps(item["spokenLanguages"], ensure_ascii=False) if metadata_fetched and "spokenLanguages" in item else None,
+                    item.get("voteAverage") if metadata_fetched else None,
+                    item.get("voteCount") if metadata_fetched else None,
+                    json.dumps(item["episodeRuntime"], ensure_ascii=False) if metadata_fetched and "episodeRuntime" in item else None,
+                    json.dumps(item["posters"], ensure_ascii=False) if metadata_fetched and "posters" in item else None,
+                    json.dumps(item["videos"], ensure_ascii=False) if metadata_fetched and "videos" in item else None,
+                    json.dumps(item["ageRatings"], ensure_ascii=False) if metadata_fetched and "ageRatings" in item else None,
+                    json.dumps(item["seasons"], ensure_ascii=False) if metadata_fetched and "seasons" in item else None,
+                    item.get("tmdbMetadataCheckedAt"),
+                    item.get("tmdbProviderLink") if provider_fetched else None,
+                    json.dumps(item["tmdbProviderCategories"], ensure_ascii=False)
+                        if provider_fetched and "tmdbProviderCategories" in item else None,
+                    item.get("tmdbProviderAvailabilityCheckedAt"),
+                    json.dumps(streaming, ensure_ascii=False) if streaming is not None else None,
+                    json.dumps(item.get("imageSet"), ensure_ascii=False) if metadata_fetched and item.get("imageSet") is not None else None,
+                    json.dumps(item.get("genres"), ensure_ascii=False) if metadata_fetched and item.get("genres") is not None else None,
+                    json.dumps(item, ensure_ascii=False) if metadata_fetched or provider_fetched else None,
+                    now, show_id,
+                )
+                cursor = self.conn.execute("""
+                    UPDATE shows SET
+                        tmdb_id=COALESCE(?, tmdb_id), imdb_id=COALESCE(?, imdb_id),
+                        title=COALESCE(?, title), original_title=COALESCE(?, original_title),
+                        overview=COALESCE(?, overview), release_year=COALESCE(?, release_year),
+                        first_air_year=COALESCE(?, first_air_year), last_air_year=COALESCE(?, last_air_year),
+                        runtime=COALESCE(?, runtime), release_date=COALESCE(?, release_date),
+                        first_air_date=COALESCE(?, first_air_date), last_air_date=COALESCE(?, last_air_date),
+                        status=COALESCE(?, status), original_language=COALESCE(?, original_language),
+                        spoken_languages_json=COALESCE(?, spoken_languages_json),
+                        vote_average=COALESCE(?, vote_average), vote_count=COALESCE(?, vote_count),
+                        episode_runtime_json=COALESCE(?, episode_runtime_json),
+                        posters_json=COALESCE(?, posters_json), videos_json=COALESCE(?, videos_json),
+                        age_ratings_json=COALESCE(?, age_ratings_json), seasons_json=COALESCE(?, seasons_json),
+                        tmdb_metadata_checked_at=COALESCE(?, tmdb_metadata_checked_at),
+                        tmdb_provider_link=COALESCE(?, tmdb_provider_link),
+                        tmdb_provider_categories_json=COALESCE(?, tmdb_provider_categories_json),
+                        tmdb_provider_availability_checked_at=COALESCE(?, tmdb_provider_availability_checked_at),
+                        streaming_options_json=COALESCE(?, streaming_options_json),
+                        image_set_json=COALESCE(?, image_set_json), genres_json=COALESCE(?, genres_json),
+                        raw_json=COALESCE(?, raw_json), updated_at=?
+                    WHERE show_id=?
+                """, values)
+                updated += cursor.rowcount
+        return updated
+
+    def get_country_shows(self, country: str) -> list[dict[str, Any]]:
+        """Load the existing country catalogue for TMDB-only refreshes."""
+        rows = self.conn.execute("""
+            SELECT s.show_id, s.show_type, s.title, s.tmdb_id, s.imdb_id, s.raw_json
+            FROM shows s
+            JOIN show_availability a ON a.show_id = s.show_id
+            WHERE a.country = ?
+            ORDER BY s.title COLLATE NOCASE
+        """, (country.lower(),)).fetchall()
+        shows: list[dict[str, Any]] = []
+        for row in rows:
+            try:
+                item = json.loads(row["raw_json"] or "{}")
+            except (TypeError, ValueError):
+                item = {}
+            if not isinstance(item, dict):
+                item = {}
+            item.setdefault("id", row["show_id"])
+            item.setdefault("showType", row["show_type"])
+            item.setdefault("title", row["title"])
+            item.setdefault("tmdbId", row["tmdb_id"])
+            item.setdefault("imdbId", row["imdb_id"])
+            shows.append(item)
+        return shows
+
     def get_tmdb_identifiers(self, show_ids: list[str]) -> dict[str, dict[str, Any]]:
         """Return locally stored TMDB and IMDb IDs for a set of shows."""
         result: dict[str, dict[str, Any]] = {}
@@ -536,7 +663,7 @@ class MovieDatabase:
                 continue
             placeholders = ",".join("?" for _ in batch)
             rows = self.conn.execute(
-                f"SELECT show_id, tmdb_id, imdb_id FROM shows WHERE show_id IN ({placeholders})",
+                f"SELECT show_id, tmdb_id, imdb_id, tmdb_metadata_checked_at FROM shows WHERE show_id IN ({placeholders})",
                 batch,
             ).fetchall()
             for row in rows:
