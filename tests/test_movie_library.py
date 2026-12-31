@@ -350,10 +350,11 @@ class TestMovieDatabase(unittest.TestCase):
                 })
                 db.refresh_country("ro", ["netflix", "prime"], [movie, series])
 
+                db.refresh_filter_options("ro", ["netflix"], {"netflix": ["netflix"]})
                 options = db.get_filter_options("ro")
                 self.assertEqual({item["name"] for item in options["genres"]}, {"Drama", "Comedy"})
-                self.assertEqual({item["value"] for item in options["providers"]}, {"8", "9"})
-                self.assertEqual({item["name"] for item in options["age_ratings"]}, {"AP-12", "16+"})
+                self.assertEqual({item["value"] for item in options["providers"]}, {"8"})
+                self.assertEqual({item["name"] for item in options["age_ratings"]}, {"12", "16"})
                 netflix = next(item for item in options["providers"] if item["value"] == "8")
                 self.assertEqual(netflix["logo"], "https://image.test/netflix.png")
 
@@ -363,7 +364,7 @@ class TestMovieDatabase(unittest.TestCase):
                     availabilities=["available"],
                     genres=["Drama"],
                     providers=["8"],
-                    age_ratings=["AP-12"],
+                    age_ratings=["12"],
                 )
                 self.assertEqual(total, 1)
                 self.assertEqual(rows[0]["show_id"], "watchmode:movie")
@@ -381,7 +382,7 @@ class TestMovieDatabase(unittest.TestCase):
             try:
                 self.assertEqual(
                     [item["action"] for item in db.list_action_types()],
-                    ["Like", "Dislike", "Neutral", "Save for later", "Seen"],
+                    ["Like", "Private like", "Dislike", "Neutral", "Save for later", "Seen"],
                 )
             finally:
                 db.close()
@@ -393,12 +394,15 @@ class TestMovieDatabase(unittest.TestCase):
                 db.refresh_country("ro", ["netflix"], [_show("watchmode:1")])
                 self.assertTrue(db.set_action("watchmode:1", "Seen", user_id="alice", active=True))
                 self.assertTrue(db.set_action("watchmode:1", "Like", user_id="alice", active=True))
+                self.assertTrue(db.set_action("watchmode:1", "Private like", user_id="alice", active=True))
                 alice, _ = db.search_shows(country="ro", user_id="alice")
                 bob, _ = db.search_shows(country="ro", user_id="bob")
                 alice_actions = {item["action"] for item in __import__("json").loads(alice[0]["actions_json"])}
                 bob_actions = {item["action"] for item in __import__("json").loads(bob[0]["actions_json"])}
-                self.assertEqual(alice_actions, {"Seen", "Like"})
+                self.assertEqual(alice_actions, {"Seen", "Like", "Private like"})
                 self.assertEqual(bob_actions, {"Seen"})
+                alice_private_liked, alice_private_total = db.search_shows(country="ro", user_id="alice", action="Private like")
+                self.assertEqual((len(alice_private_liked), alice_private_total), (1, 1))
                 alice_liked, alice_total = db.search_shows(country="ro", user_id="alice", action="Like")
                 bob_liked, bob_total = db.search_shows(country="ro", user_id="bob", action="Like")
                 self.assertEqual((len(alice_liked), alice_total), (1, 1))
