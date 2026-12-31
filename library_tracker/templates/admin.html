@@ -31,6 +31,8 @@
       <p class="admin-help">Last Movies Refresh: <strong id="last-movies-refresh" data-refresh-date data-iso="{{ last_movies_refresh_at or '' }}">{{ last_movies_refresh_at or 'Never' }}</strong></p>
       <label class="check-item"><input type="checkbox" id="refresh-watchmode-toggle" {% if refresh_settings.watchmode %}checked{% endif %}><span>Get catalogue data from Watchmode</span></label>
       <p class="admin-help">When disabled, Watchmode catalogue requests are skipped. TMDB still refreshes existing local titles; no new titles are imported.</p>
+      <label class="check-item"><input type="checkbox" id="refresh-tmdb-details-toggle" {% if refresh_settings.tmdb_details %}checked{% endif %}><span>Get detailed movie information from TMDB</span></label>
+      <p class="admin-help">When disabled, TMDB still checks streaming-provider availability for existing titles, but skips detailed metadata such as plot, ratings, posters, trailers, and seasons. Titles without saved details can be enriched later by enabling this option.</p>
       <label class="check-item"><input type="checkbox" id="refresh-games-toggle" {% if refresh_settings.games %}checked{% endif %}><span>Refresh Games</span></label>
       <p class="admin-help">Last Games Refresh: <strong id="last-games-refresh" data-refresh-date data-iso="{{ last_games_refresh_at or '' }}">{{ last_games_refresh_at or 'Never' }}</strong></p>
       <div class="admin-actions">
@@ -135,6 +137,7 @@
           movies: document.getElementById("refresh-movies-toggle").checked,
           games: document.getElementById("refresh-games-toggle").checked,
           watchmode: document.getElementById("refresh-watchmode-toggle").checked,
+          tmdb_details: document.getElementById("refresh-tmdb-details-toggle").checked,
         })
       });
       const data = await response.json();
