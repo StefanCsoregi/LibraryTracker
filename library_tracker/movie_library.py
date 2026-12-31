@@ -593,6 +593,31 @@ class MovieDatabase:
                 updated += cursor.rowcount
         return updated
 
+    def get_country_shows(self, country: str) -> list[dict[str, Any]]:
+        """Load the existing country catalogue for TMDB-only refreshes."""
+        rows = self.conn.execute("""
+            SELECT s.show_id, s.show_type, s.title, s.tmdb_id, s.imdb_id, s.raw_json
+            FROM shows s
+            JOIN show_availability a ON a.show_id = s.show_id
+            WHERE a.country = ?
+            ORDER BY s.title COLLATE NOCASE
+        """, (country.lower(),)).fetchall()
+        shows: list[dict[str, Any]] = []
+        for row in rows:
+            try:
+                item = json.loads(row["raw_json"] or "{}")
+            except (TypeError, ValueError):
+                item = {}
+            if not isinstance(item, dict):
+                item = {}
+            item.setdefault("id", row["show_id"])
+            item.setdefault("showType", row["show_type"])
+            item.setdefault("title", row["title"])
+            item.setdefault("tmdbId", row["tmdb_id"])
+            item.setdefault("imdbId", row["imdb_id"])
+            shows.append(item)
+        return shows
+
     def get_tmdb_identifiers(self, show_ids: list[str]) -> dict[str, dict[str, Any]]:
         """Return locally stored TMDB and IMDb IDs for a set of shows."""
         result: dict[str, dict[str, Any]] = {}
