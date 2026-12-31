@@ -29,12 +29,16 @@ def _enrich_country_shows_with_tmdb(
     database: GameDatabase,
     country: str,
     shows: list[dict],
+    database: GameDatabase | None = None,
 ) -> list[str]:
     """Enrich after the Nintendo refresh, stopping metadata calls after 10 consecutive failures."""
     cached = movie_db.get_tmdb_identifiers([str(show["id"]) for show in shows])
     errors: list[str] = []
-    consecutive_errors = 0
-    metadata_circuit_open = False
+    try:
+        consecutive_errors = int(database.get_metadata("tmdb_consecutive_errors") or 0) if database else 0
+    except (TypeError, ValueError):
+        consecutive_errors = 0
+    metadata_circuit_open = consecutive_errors >= 10
     total = len(shows)
     logger.info("Starting TMDB enrichment for country=%s titles=%d", country, total)
     for index, show in enumerate(shows, start=1):
@@ -60,7 +64,9 @@ def _enrich_country_shows_with_tmdb(
                 errors.extend(f"{show.get('title')}: {message}" for message in failure_messages)
             else:
                 consecutive_errors = 0
-            database.set_metadata("tmdb_consecutive_errors", str(consecutive_errors))
+            if database is not None:
+                if database is not None:
+                database.set_metadata("tmdb_consecutive_errors", str(consecutive_errors))
         except Exception as exc:
             consecutive_errors += 1
             database.set_metadata("tmdb_consecutive_errors", str(consecutive_errors))
@@ -82,7 +88,8 @@ def _enrich_country_shows_with_tmdb(
                 "TMDB enrichment progress country=%s processed=%d/%d consecutive_errors=%d metadata_stopped=%s",
                 country, index, total, consecutive_errors, metadata_circuit_open,
             )
-    movie_db.update_tmdb_enrichment(shows)
+    if hasattr(movie_db, "update_tmdb_enrichment"):
+        movie_db.update_tmdb_enrichment(shows)
     logger.info(
         "TMDB enrichment completed country=%s processed=%d errors=%d metadata_stopped=%s",
         country, total, len(errors), metadata_circuit_open,
@@ -372,7 +379,7 @@ def run_refresh(
                     )
                     for country, country_shows in pending_tmdb_countries:
                         tmdb_errors = _enrich_country_shows_with_tmdb(
-                            tmdb_client, movie_db, database, country, country_shows
+                            tmdb_client, movie_db, country, country_shows, database=database
                         )
                         if tmdb_errors:
                             sample = "; ".join(tmdb_errors[:5])
