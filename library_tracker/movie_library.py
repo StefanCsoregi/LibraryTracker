@@ -18,15 +18,6 @@ import requests
 logger = logging.getLogger(__name__)
 
 
-_PROVIDER_ALIASES = {
-    "netflix": {"netflix"},
-    "prime": {"prime", "amazonprime", "amazonprimevideo", "primevideo"},
-    "hbo": {"hbo", "hbomax", "max"},
-    "disney": {"disney", "disneyplus"},
-    "rakutentv": {"rakutentv"},
-}
-
-
 class MovieApiError(RuntimeError):
     """Raised when a Watchmode request or pagination is incomplete."""
 
@@ -82,6 +73,7 @@ class WatchmodeClient:
         request_delay: float,
         page_size: int,
         user_agent: str,
+        provider_aliases: dict[str, Iterable[str]],
         session: requests.Session | None = None,
     ) -> None:
         if not api_key.strip():
@@ -92,6 +84,12 @@ class WatchmodeClient:
         self.retry_backoff = retry_backoff
         self.request_delay = request_delay
         self.page_size = page_size
+        self.provider_aliases = {
+            _normalize_provider_name(provider): {
+                _normalize_provider_name(alias) for alias in aliases
+            }
+            for provider, aliases in provider_aliases.items()
+        }
         self.session = session or requests.Session()
         self.session.headers.update({
             "X-API-Key": api_key.strip(),
@@ -153,7 +151,7 @@ class WatchmodeClient:
             source_name = _normalize_provider_name(str(source.get("name") or ""))
             for provider in requested:
                 normalized = _normalize_provider_name(provider)
-                aliases = _PROVIDER_ALIASES.get(normalized, {normalized})
+                aliases = self.provider_aliases.get(normalized, {normalized})
                 if source_name in aliases:
                     matches[provider].append(int(source["id"]))
 
