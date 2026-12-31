@@ -48,6 +48,10 @@
     container.replaceChildren();
     if (!options.length) {
       container.append(el("span", "results-meta", "No options indexed yet."));
+      if (name === "genres" || name === "age_ratings") {
+        const toolbar = document.querySelector('[data-filter-select="' + name + '"]')?.parentElement;
+        if (toolbar) toolbar.hidden = true;
+      }
       return;
     }
     for (const option of options) {
