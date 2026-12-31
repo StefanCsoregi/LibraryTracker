@@ -84,6 +84,7 @@ class MovieApiConfig:
     base_url: str
     countries: tuple[str, ...]
     providers: tuple[str, ...]
+    provider_aliases: dict[str, tuple[str, ...]]
     page_size: int
     request_timeout_seconds: int
     request_delay_seconds: float
@@ -291,6 +292,7 @@ def load_config(path: str | Path = "config.yaml") -> AppConfig:
     )
     raw_countries = raw_movie["countries"]
     raw_providers = raw_movie["providers"]
+    raw_provider_aliases = raw_movie["provider_aliases"]
     if isinstance(raw_countries, str):
         raw_countries = [part.strip() for part in raw_countries.split(",")]
     if isinstance(raw_providers, str):
@@ -305,6 +307,20 @@ def load_config(path: str | Path = "config.yaml") -> AppConfig:
         raise ValueError("watchmode.countries must contain ISO 3166-1 alpha-2 codes.")
     if not movie_providers:
         raise ValueError("watchmode.providers must contain at least one provider name.")
+    if not isinstance(raw_provider_aliases, dict):
+        raise ValueError("watchmode.provider_aliases must be a mapping of provider names to alias lists.")
+    provider_aliases: dict[str, tuple[str, ...]] = {}
+    for provider_name, aliases in raw_provider_aliases.items():
+        key = str(provider_name).strip()
+        if not key or not isinstance(aliases, list) or not aliases:
+            raise ValueError("Each watchmode.provider_aliases entry must have a provider name and a non-empty list.")
+        normalized_aliases = tuple(dict.fromkeys(str(alias).strip() for alias in aliases if str(alias).strip()))
+        if not normalized_aliases:
+            raise ValueError(f"watchmode.provider_aliases.{key} must contain at least one non-empty alias.")
+        provider_aliases[key] = normalized_aliases
+    missing_aliases = [provider for provider in movie_providers if provider not in provider_aliases]
+    if missing_aliases:
+        raise ValueError("watchmode.provider_aliases is missing configured providers: " + ", ".join(missing_aliases))
     movie_page_size = int(raw_movie["page_size"])
     if movie_page_size < 1 or movie_page_size > 250:
         raise ValueError("watchmode.page_size must be between 1 and 250.")
@@ -320,6 +336,7 @@ def load_config(path: str | Path = "config.yaml") -> AppConfig:
         base_url=str(raw_movie["base_url"]).strip().rstrip("/"),
         countries=movie_countries,
         providers=movie_providers,
+        provider_aliases=provider_aliases,
         page_size=movie_page_size,
         request_timeout_seconds=movie_timeout,
         request_delay_seconds=movie_delay,
