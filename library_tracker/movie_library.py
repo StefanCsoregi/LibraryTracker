@@ -304,6 +304,7 @@ class MovieDatabase:
         self.conn = sqlite3.connect(str(self.path), timeout=30)
         self.conn.row_factory = sqlite3.Row
         self.conn.execute("PRAGMA busy_timeout = 30000")
+        self.conn.create_function("normalize_age_rating", 1, self._normalize_age_rating)
         self.init_schema()
 
     def close(self) -> None:
@@ -785,7 +786,10 @@ class MovieDatabase:
                 (country.lower(), json.dumps(options, ensure_ascii=False), now),
             )
 
-    def get_filter_options(self, country: str = "ro") -> dict[str, list[dict[str, str]]]:
+    def get_filter_options(
+        self, country: str = "ro", configured_providers: list[str] | tuple[str, ...] | None = None,
+        provider_aliases: dict[str, tuple[str, ...] | list[str]] | None = None,
+    ) -> dict[str, list[dict[str, str]]]:
         row = self.conn.execute(
             "SELECT options_json FROM movie_filter_options WHERE country=?", (country.lower(),)
         ).fetchone()
@@ -796,7 +800,7 @@ class MovieDatabase:
                     return cached
             except (TypeError, ValueError):
                 pass
-        return self._collect_filter_options(country)
+        return self._collect_filter_options(country, configured_providers, provider_aliases)
 
     def search_shows(
         self, *, query: str = "", show_type: str = "", country: str = "ro",
@@ -890,10 +894,10 @@ class MovieDatabase:
                     rating_parts.append("""EXISTS (
                         SELECT 1 FROM json_each(s.age_ratings_json) age
                         WHERE UPPER(json_extract(age.value, '$.country')) = ?
-                          AND (LOWER(json_extract(age.value, '$.rating')) IN (""" + placeholders + """)
+                          AND (normalize_age_rating(json_extract(age.value, '$.rating')) IN (""" + ",".join("normalize_age_rating(?)" for _ in rating_values) + """)
                             OR EXISTS (
                               SELECT 1 FROM json_each(COALESCE(json_extract(age.value, '$.releases'), '[]')) rel
-                              WHERE LOWER(json_extract(rel.value, '$.certification')) IN (""" + placeholders + """)
+                              WHERE normalize_age_rating(json_extract(rel.value, '$.certification')) IN (""" + ",".join("normalize_age_rating(?)" for _ in rating_values) + """)
                             ))
                     )""")
                     params.append(country.upper())
