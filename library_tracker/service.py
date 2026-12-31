@@ -248,7 +248,21 @@ def run_refresh(
                             movie_client.close()
                         movie_db.close()
             elif refresh_settings["movies"] and not refresh_settings.get("watchmode", True):
-                logger.info("Watchmode catalogue refresh disabled in Admin settings; skipping Watchmode and TMDB phases.")
+                # Watchmode is disabled, but TMDB can still refresh metadata/provider data
+                # for titles already present in the local country catalogue.
+                movie_db = MovieDatabase(config.database.path)
+                try:
+                    for country in movie_cfg.countries:
+                        country_shows = movie_db.get_country_shows(country)
+                        if country_shows:
+                            pending_tmdb_countries.append((country, country_shows))
+                    logger.info(
+                        "Watchmode disabled in Admin settings; skipping Watchmode requests and "
+                        "queuing %d existing title(s) for TMDB-only enrichment.",
+                        sum(len(items) for _, items in pending_tmdb_countries),
+                    )
+                finally:
+                    movie_db.close()
 
             if refresh_settings["games"]:
                 # Step 1: Paginate through Nintendo search endpoint and upsert page by page (low memory usage)
