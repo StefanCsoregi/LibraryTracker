@@ -458,10 +458,17 @@ def create_app(
         payload = request.get_json(silent=True) or {}
         movies_enabled = payload.get("movies")
         games_enabled = payload.get("games")
-        if not isinstance(movies_enabled, bool) or not isinstance(games_enabled, bool):
-            return jsonify({"error": "Both movies and games must be boolean values."}), 400
+        watchmode_enabled = payload.get("watchmode")
+        if (
+            not isinstance(movies_enabled, bool)
+            or not isinstance(games_enabled, bool)
+            or not isinstance(watchmode_enabled, bool)
+        ):
+            return jsonify({"error": "Movies, games, and Watchmode must be boolean values."}), 400
         db = get_db()
-        db.set_refresh_settings(movies=movies_enabled, games=games_enabled)
+        db.set_refresh_settings(
+            movies=movies_enabled, games=games_enabled, watchmode=watchmode_enabled
+        )
         return jsonify({"settings": db.get_refresh_settings()})
 
     @app.post("/api/admin/database-query")
