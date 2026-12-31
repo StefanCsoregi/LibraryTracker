@@ -120,6 +120,27 @@ class TestRefreshService(unittest.TestCase):
         self.assertEqual(state.values["tmdb_consecutive_errors"], "0")
         self.assertTrue(any("stopped after 10 consecutive errors" in item for item in errors))
 
+    def test_refresh_stops_at_next_page_checkpoint_when_cancel_requested(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            db_path = Path(tmp) / "games.db"
+            cfg = AppConfig(database=DatabaseConfig(path=db_path))
+            with GameDatabase(db_path) as db:
+                class _CancelAfterPageClient(_FakeClient):
+                    def iter_game_pages(self, max_games=None):
+                        db.set_metadata("refresh_cancel_requested", "1")
+                        yield (1, 0, [GameRecord(fs_id="1", title="Fetched before stop")])
+
+                client = _CancelAfterPageClient(
+                    pages=[],
+                    prices_by_batch=lambda _nsuids: [],
+                )
+                stats = run_refresh(cfg, client=client, db=db)
+                self.assertEqual(stats.status, "cancelled")
+                self.assertEqual(db.get_metadata("refresh_cancel_requested"), "0")
+                self.assertEqual(db.count_games(), 0)
+                errors = db.get_refresh_errors(unread_only=False, limit=10)
+                self.assertTrue(any(item["stage"] == "refresh-cancelled" for item in errors))
+
     def test_refresh_creates_backup_before_recording_run(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             db_path = Path(tmp) / "games.db"
