@@ -527,6 +527,62 @@ class MovieDatabase:
                 """, (show_id, country, json.dumps(catalogs), now))
         return added, updated
 
+    def update_tmdb_enrichment(self, shows: list[dict[str, Any]]) -> int:
+        """Persist TMDB enrichment without reconciling Watchmode availability or user actions."""
+        from datetime import datetime, timezone
+
+        now = datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+        updated = 0
+        with self.conn:
+            for item in shows:
+                show_id = str(item["id"])
+                streaming = item.get("streamingOptions")
+                image_set = item.get("imageSet")
+                genres = item.get("genres")
+                values = (
+                    item.get("tmdbId"), item.get("imdbId"), item.get("title"),
+                    item.get("originalTitle"), item.get("overview"), item.get("releaseDate"),
+                    item.get("firstAirDate"), item.get("lastAirDate"), item.get("status"),
+                    item.get("originalLanguage"),
+                    json.dumps(item["spokenLanguages"], ensure_ascii=False) if "spokenLanguages" in item else None,
+                    item.get("voteAverage"), item.get("voteCount"),
+                    json.dumps(item["episodeRuntime"], ensure_ascii=False) if "episodeRuntime" in item else None,
+                    json.dumps(item["posters"], ensure_ascii=False) if "posters" in item else None,
+                    json.dumps(item["videos"], ensure_ascii=False) if "videos" in item else None,
+                    json.dumps(item["ageRatings"], ensure_ascii=False) if "ageRatings" in item else None,
+                    json.dumps(item["seasons"], ensure_ascii=False) if "seasons" in item else None,
+                    item.get("tmdbMetadataCheckedAt"), item.get("tmdbProviderLink"),
+                    json.dumps(item["tmdbProviderCategories"], ensure_ascii=False) if "tmdbProviderCategories" in item else None,
+                    item.get("tmdbProviderAvailabilityCheckedAt"),
+                    json.dumps(streaming, ensure_ascii=False) if streaming is not None else None,
+                    json.dumps(image_set, ensure_ascii=False) if image_set is not None else None,
+                    json.dumps(genres, ensure_ascii=False) if genres is not None else None,
+                    json.dumps(item, ensure_ascii=False), now, show_id,
+                )
+                cursor = self.conn.execute("""
+                    UPDATE shows SET
+                        tmdb_id=COALESCE(?, tmdb_id), imdb_id=COALESCE(?, imdb_id),
+                        title=COALESCE(?, title), original_title=COALESCE(?, original_title),
+                        overview=COALESCE(?, overview), release_date=COALESCE(?, release_date),
+                        first_air_date=COALESCE(?, first_air_date), last_air_date=COALESCE(?, last_air_date),
+                        status=COALESCE(?, status), original_language=COALESCE(?, original_language),
+                        spoken_languages_json=COALESCE(?, spoken_languages_json),
+                        vote_average=COALESCE(?, vote_average), vote_count=COALESCE(?, vote_count),
+                        episode_runtime_json=COALESCE(?, episode_runtime_json),
+                        posters_json=COALESCE(?, posters_json), videos_json=COALESCE(?, videos_json),
+                        age_ratings_json=COALESCE(?, age_ratings_json), seasons_json=COALESCE(?, seasons_json),
+                        tmdb_metadata_checked_at=COALESCE(?, tmdb_metadata_checked_at),
+                        tmdb_provider_link=COALESCE(?, tmdb_provider_link),
+                        tmdb_provider_categories_json=COALESCE(?, tmdb_provider_categories_json),
+                        tmdb_provider_availability_checked_at=COALESCE(?, tmdb_provider_availability_checked_at),
+                        streaming_options_json=COALESCE(?, streaming_options_json),
+                        image_set_json=COALESCE(?, image_set_json), genres_json=COALESCE(?, genres_json),
+                        raw_json=?, updated_at=?
+                    WHERE show_id=?
+                """, values)
+                updated += cursor.rowcount
+        return updated
+
     def get_tmdb_identifiers(self, show_ids: list[str]) -> dict[str, dict[str, Any]]:
         """Return locally stored TMDB and IMDb IDs for a set of shows."""
         result: dict[str, dict[str, Any]] = {}
