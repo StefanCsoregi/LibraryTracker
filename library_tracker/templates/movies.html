@@ -1,65 +1,98 @@
 {% extends "base.html" %}
 {% block title %}Movies - Library Tracker{% endblock %}
 {% block content %}
-<main class="page-shell" style="padding-top:28px">
-    <section class="filter-section" aria-label="Movie and series filters">
-      <div style="display:flex;flex-wrap:wrap;gap:12px;align-items:center">
-        <input id="show-search" class="input" type="search" placeholder="Search movies and series..." style="flex:1;min-width:220px">
-        <select id="show-country" class="select">
-          {% for country in countries %}
-            <option value="{{ country }}" {% if country == default_country %}selected{% endif %}>{{ country | upper }}</option>
-          {% endfor %}
-        </select>
-        <select id="show-type" class="select">
-          <option value="">Movies &amp; series</option>
-          <option value="movie">Movies</option>
-          <option value="series">Series</option>
-        </select>
-        <select id="show-availability" class="select">
-          <option value="all">All availability</option>
-          <option value="available">Available</option>
-          <option value="unavailable">Unavailable</option>
-        </select>
-        <select id="show-action" class="select">
-          <option value="">All actions</option>
-          <option value="none">No action</option>
-        </select>
-        <button id="show-search-btn" class="btn btn-primary" type="button">Search</button>
+<div class="page-shell">
+  <div class="library-layout">
+    <aside class="filters-panel" id="filters-panel" aria-label="Movie and series filters">
+      <div class="filters-header">
+        <h2 class="filters-title">Filters</h2>
+        <button type="button" class="btn btn-sm btn-ghost filters-close" id="filters-close" aria-label="Close filters">Close</button>
       </div>
-    </section>
-    <div style="display:flex;justify-content:space-between;align-items:center;margin:18px 0">
-      <span id="shows-count" class="results-meta">Loading streaming library...</span>
-      <span id="shows-page" class="results-meta"></span>
-    </div>
-    <section id="shows-list" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:16px" aria-live="polite"></section>
-    <nav style="display:flex;justify-content:center;gap:12px;padding:24px" aria-label="Show pagination">
-      <button id="shows-prev" class="btn" type="button" disabled>Previous</button>
-      <button id="shows-next" class="btn" type="button" disabled>Next</button>
-    </nav>
-  </main>
+      <form id="filters-form">
+        <div class="filter-section">
+          <label class="filter-heading" for="show-search">Search Title</label>
+          <input id="show-search" name="q" class="input" type="search" placeholder="Search movies and series..." autocomplete="off">
+        </div>
 
-  <style>
-    .show-card{border:1px solid var(--border-color,#333);border-radius:12px;padding:14px;display:flex;gap:14px;min-width:0;background:var(--card-bg,transparent)}
-    .show-poster{width:88px;min-width:88px;height:132px;object-fit:cover;border-radius:8px;background:#222}
-    .show-card-body{min-width:0;flex:1}
-    .show-card h2{font-size:16px;margin:0 0 5px}
-    .show-card p{font-size:13px;line-height:1.45;margin:8px 0}
-    .show-actions{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
-    .show-action{font-size:11px;padding:5px 8px;border:1px solid var(--border-color,#555);border-radius:7px;background:transparent;color:inherit;cursor:pointer}
-    .show-action.active{background:var(--accent-color,#315b9a);border-color:var(--accent-color,#315b9a);color:white}
-    .show-status{font-size:11px;border-radius:5px;padding:3px 6px;background:#234d35;color:#bce8cb}
-    .show-status.off{background:#4b3434;color:#f1c3c3}
-  </style>
+        <div class="filter-section">
+          <p class="filter-heading">Type</p>
+          <div class="check-list">
+            <label class="check-item"><input type="checkbox" name="types" value="movie" checked><span>Movies</span></label>
+            <label class="check-item"><input type="checkbox" name="types" value="series"><span>Series</span></label>
+          </div>
+        </div>
 
-  <script>
-    window.MOVIE_BOOT = {
-      csrfToken: {{ csrf_token | tojson }},
-      pageSize: {{ page_size | tojson }},
-      defaultCountry: {{ default_country | tojson }}
-    };
-  </script>
+        <div class="filter-section">
+          <p class="filter-heading">Availability</p>
+          <div class="check-list">
+            <label class="check-item"><input type="checkbox" name="availability" value="available" checked><span>Available</span></label>
+            <label class="check-item"><input type="checkbox" name="availability" value="unavailable"><span>Unavailable</span></label>
+          </div>
+        </div>
 
+        <div class="filter-section">
+          <p class="filter-heading">Actions</p>
+          <div class="check-list" id="filter-actions">
+            <label class="check-item"><input type="checkbox" name="actions" value="No action" checked><span>No action</span></label>
+            <label class="check-item"><input type="checkbox" name="actions" value="Like"><span>👍 Like</span></label>
+            <label class="check-item"><input type="checkbox" name="actions" value="Dislike"><span>👎 Dislike</span></label>
+            <label class="check-item"><input type="checkbox" name="actions" value="Neutral"><span>😐 Neutral</span></label>
+            <label class="check-item"><input type="checkbox" name="actions" value="Save for later"><span>🔖 Save for later</span></label>
+            <label class="check-item"><input type="checkbox" name="actions" value="Seen"><span>👁 Seen</span></label>
+          </div>
+        </div>
+
+        <div class="filter-section">
+          <p class="filter-heading">Genres</p>
+          <div class="check-list scrollable" id="filter-genres"><span class="results-meta">Loading genres...</span></div>
+        </div>
+
+        <div class="filter-section">
+          <p class="filter-heading">Streaming providers</p>
+          <div class="check-list scrollable" id="filter-providers"><span class="results-meta">Loading providers...</span></div>
+        </div>
+
+        <div class="filter-section">
+          <p class="filter-heading">Age rating</p>
+          <div class="check-list scrollable" id="filter-age-ratings"><span class="results-meta">Loading age ratings...</span></div>
+        </div>
+
+        <div class="filters-footer">
+          <button type="button" class="btn btn-ghost" id="reset-filters-btn">Reset Defaults</button>
+          <button type="button" class="btn btn-primary filters-close" id="apply-close-btn">Done</button>
+        </div>
+      </form>
+    </aside>
+
+    <main class="library-main">
+      <div class="toolbar">
+        <div class="toolbar-left"><span class="results-meta" id="shows-count">Loading streaming library...</span></div>
+        <div class="toolbar-right">
+          <button type="button" class="btn mobile-filter-btn" id="open-filters-btn">Filters <span id="active-filter-count"></span></button>
+        </div>
+      </div>
+      <section id="shows-list" class="shows-list" aria-live="polite"></section>
+      <nav class="pagination" aria-label="Show pagination">
+        <button id="shows-prev" class="btn btn-sm" type="button" disabled>Previous</button>
+        <span id="shows-page" class="page-info"></span>
+        <button id="shows-next" class="btn btn-sm" type="button" disabled>Next</button>
+      </nav>
+    </main>
+  </div>
+</div>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script>
+  window.MOVIE_BOOT = {
+    csrfToken: {{ csrf_token | tojson }},
+    pageSize: {{ page_size | tojson }},
+    defaultCountry: {{ default_country | tojson }},
+    defaultTypes: ["movie"],
+    defaultAvailability: ["available"],
+    defaultActions: ["No action"]
+  };
+</script>
 {% endblock %}
 {% block scripts %}
-  <script src="{{ url_for('static', filename='js/movies.js') }}" defer></script>
+<script src="{{ url_for('static', filename='js/movies.js') }}" defer></script>
 {% endblock %}

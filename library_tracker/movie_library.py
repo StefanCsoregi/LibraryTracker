@@ -390,6 +390,16 @@ class MovieDatabase:
                 CREATE INDEX IF NOT EXISTS idx_library_actions_global
                     ON library_item_actions(item_type, action, is_active);
             """)
+            # Keep the Movies action vocabulary limited to the five supported actions.
+            self.conn.execute("""
+                DELETE FROM library_item_actions
+                WHERE item_type='show'
+                  AND action NOT IN ('Like', 'Dislike', 'Neutral', 'Save for later', 'Seen')
+            """)
+            self.conn.execute("""
+                DELETE FROM library_action_types
+                WHERE action NOT IN ('Like', 'Dislike', 'Neutral', 'Save for later', 'Seen')
+            """)
             # Additive migrations keep existing SQLite databases intact.
             existing_columns = {
                 row["name"] for row in self.conn.execute("PRAGMA table_info(shows)").fetchall()
@@ -667,38 +677,183 @@ class MovieDatabase:
                 result[row["show_id"]] = dict(row)
         return result
 
+    def get_filter_options(self, country: str = "ro") -> dict[str, list[dict[str, str]]]:
+        """Collect distinct genres, providers (including logos), and regional age ratings."""
+        country_key = country.lower()
+        rows = self.conn.execute("""
+            SELECT s.genres_json, s.streaming_options_json, s.age_ratings_json
+            FROM shows s JOIN show_availability a ON a.show_id = s.show_id
+            WHERE a.country = ?
+        """, (country_key,)).fetchall()
+        genres: dict[str, str] = {}
+        providers: dict[str, dict[str, str]] = {}
+        age_ratings: set[str] = set()
+        has_unrated = False
+        for row in rows:
+            try:
+                genre_rows = json.loads(row["genres_json"] or "[]")
+            except (TypeError, ValueError):
+                genre_rows = []
+            for genre in genre_rows if isinstance(genre_rows, list) else []:
+                name = genre if isinstance(genre, str) else genre.get("name") if isinstance(genre, dict) else None
+                if name and str(name).strip():
+                    cleaned = str(name).strip()
+                    genres.setdefault(cleaned.casefold(), cleaned)
+            try:
+                streaming = json.loads(row["streaming_options_json"] or "{}")
+            except (TypeError, ValueError):
+                streaming = {}
+            country_options = streaming.get(country_key, []) if isinstance(streaming, dict) else []
+            for option in country_options if isinstance(country_options, list) else []:
+                service = option.get("service") if isinstance(option, dict) else None
+                if not isinstance(service, dict):
+                    continue
+                name = str(service.get("name") or service.get("id") or "").strip()
+                if not name:
+                    continue
+                value = str(service.get("id") or name)
+                providers.setdefault(value, {"value": value, "name": name, "logo": str(service.get("logo") or "")})
+                if not providers[value]["logo"] and service.get("logo"):
+                    providers[value]["logo"] = str(service["logo"])
+            try:
+                age_rows = json.loads(row["age_ratings_json"] or "[]")
+            except (TypeError, ValueError):
+                age_rows = []
+            regional_ratings: set[str] = set()
+            for age_row in age_rows if isinstance(age_rows, list) else []:
+                if not isinstance(age_row, dict) or str(age_row.get("country") or "").upper() != country_key.upper():
+                    continue
+                if age_row.get("rating"):
+                    regional_ratings.add(str(age_row["rating"]).strip())
+                for release in age_row.get("releases") or []:
+                    if isinstance(release, dict) and release.get("certification"):
+                        regional_ratings.add(str(release["certification"]).strip())
+            if regional_ratings:
+                age_ratings.update(regional_ratings)
+            else:
+                has_unrated = True
+        if has_unrated:
+            age_ratings.add("Unrated")
+        return {
+            "genres": [{"value": value, "name": value} for value in sorted(genres.values(), key=str.casefold)],
+            "providers": sorted(providers.values(), key=lambda item: item["name"].casefold()),
+            "age_ratings": [{"value": value, "name": value} for value in sorted(age_ratings, key=lambda value: (value == "Unrated", value.casefold()))],
+        }
+
     def search_shows(
         self, *, query: str = "", show_type: str = "", country: str = "ro",
         availability: str = "all", action: str = "", user_id: str = "", page: int = 1,
-        page_size: int = 30,
+        page_size: int = 30, show_types: list[str] | None = None,
+        availabilities: list[str] | None = None, actions: list[str] | None = None,
+        genres: list[str] | None = None, providers: list[str] | None = None,
+        age_ratings: list[str] | None = None,
     ) -> tuple[list[dict[str, Any]], int]:
         clauses = ["a.country = ?"]
         params: list[Any] = [country.lower()]
         if query.strip():
             clauses.append("LOWER(s.title) LIKE ?")
             params.append(f"%{query.strip().lower()}%")
-        if show_type in {"movie", "series"}:
-            clauses.append("s.show_type = ?")
-            params.append(show_type)
-        if availability == "available":
-            clauses.append("a.is_available = 1")
-        elif availability == "unavailable":
-            clauses.append("a.is_available = 0")
-        if action == "none":
-            clauses.append("""NOT EXISTS (
-                SELECT 1 FROM library_item_actions x
-                WHERE x.item_type='show' AND x.item_id=s.show_id AND x.is_active=1
-                  AND (x.scope='global' OR (x.scope='user' AND x.user_id=?))
-            )""")
-            params.append(user_id)
-        elif action:
-            clauses.append("""EXISTS (
-                SELECT 1 FROM library_item_actions x
-                WHERE x.item_type='show' AND x.item_id=s.show_id
-                  AND x.action=? AND x.is_active=1
-                  AND (x.scope='global' OR (x.scope='user' AND x.user_id=?))
-            )""")
-            params.extend([action, user_id])
+
+        selected_types = show_types if show_types is not None else ([show_type] if show_type in {"movie", "series"} else None)
+        if selected_types is not None:
+            selected_types = [value for value in selected_types if value in {"movie", "series"}]
+            if not selected_types:
+                clauses.append("0")
+            else:
+                clauses.append("s.show_type IN (" + ",".join("?" for _ in selected_types) + ")")
+                params.extend(selected_types)
+
+        selected_availability = availabilities if availabilities is not None else (
+            [availability] if availability in {"available", "unavailable"} else ["available", "unavailable"]
+        )
+        selected_availability = [value for value in selected_availability if value in {"available", "unavailable"}]
+        if not selected_availability:
+            clauses.append("0")
+        elif len(selected_availability) == 1:
+            clauses.append("a.is_available = ?")
+            params.append(1 if selected_availability[0] == "available" else 0)
+
+        selected_actions = actions if actions is not None else ([action] if action else None)
+        if selected_actions is not None:
+            action_parts: list[str] = []
+            actual_actions = [value for value in selected_actions if value not in {"", "none", "No action"}]
+            if "none" in selected_actions or "No action" in selected_actions:
+                action_parts.append("""NOT EXISTS (
+                    SELECT 1 FROM library_item_actions x
+                    WHERE x.item_type='show' AND x.item_id=s.show_id AND x.is_active=1
+                      AND (x.scope='global' OR (x.scope='user' AND x.user_id=?))
+                )""")
+                params.append(user_id)
+            if actual_actions:
+                action_parts.append("""EXISTS (
+                    SELECT 1 FROM library_item_actions x
+                    WHERE x.item_type='show' AND x.item_id=s.show_id
+                      AND x.action IN (""" + ",".join("?" for _ in actual_actions) + """)
+                      AND x.is_active=1
+                      AND (x.scope='global' OR (x.scope='user' AND x.user_id=?))
+                )""")
+                params.extend(actual_actions)
+                params.append(user_id)
+            clauses.append("(" + " OR ".join(action_parts) + ")" if action_parts else "0")
+
+        if genres is not None:
+            if not genres:
+                clauses.append("0")
+            else:
+                clauses.append("""EXISTS (
+                    SELECT 1 FROM json_each(s.genres_json) genre
+                    WHERE LOWER(CASE WHEN genre.type='object'
+                        THEN json_extract(genre.value, '$.name') ELSE genre.value END)
+                    IN (""" + ",".join("LOWER(?)" for _ in genres) + """)
+                )""")
+                params.extend(genres)
+
+        if providers is not None:
+            if not providers:
+                clauses.append("0")
+            else:
+                clauses.append("""EXISTS (
+                    SELECT 1 FROM json_each(COALESCE(json_extract(s.streaming_options_json, ?), '[]')) provider
+                    WHERE COALESCE(json_extract(provider.value, '$.service.id'),
+                                   json_extract(provider.value, '$.service.name'))
+                    IN (""" + ",".join("?" for _ in providers) + """)
+                )""")
+                params.append(f"$.{country.lower()}")
+                params.extend(providers)
+
+        if age_ratings is not None:
+            if not age_ratings:
+                clauses.append("0")
+            else:
+                rating_values = [value for value in age_ratings if value != "Unrated"]
+                rating_parts: list[str] = []
+                if rating_values:
+                    placeholders = ",".join("LOWER(?)" for _ in rating_values)
+                    rating_parts.append("""EXISTS (
+                        SELECT 1 FROM json_each(s.age_ratings_json) age
+                        WHERE UPPER(json_extract(age.value, '$.country')) = ?
+                          AND (LOWER(json_extract(age.value, '$.rating')) IN (""" + placeholders + """)
+                            OR EXISTS (
+                              SELECT 1 FROM json_each(COALESCE(json_extract(age.value, '$.releases'), '[]')) rel
+                              WHERE LOWER(json_extract(rel.value, '$.certification')) IN (""" + placeholders + """)
+                            ))
+                    )""")
+                    params.append(country.upper())
+                    params.extend(rating_values)
+                    params.extend(rating_values)
+                if "Unrated" in age_ratings:
+                    rating_parts.append("""NOT EXISTS (
+                        SELECT 1 FROM json_each(s.age_ratings_json) age
+                        WHERE UPPER(json_extract(age.value, '$.country')) = ?
+                          AND (NULLIF(json_extract(age.value, '$.rating'), '') IS NOT NULL
+                            OR EXISTS (
+                              SELECT 1 FROM json_each(COALESCE(json_extract(age.value, '$.releases'), '[]')) rel
+                              WHERE NULLIF(json_extract(rel.value, '$.certification'), '') IS NOT NULL
+                            ))
+                    )""")
+                    params.append(country.upper())
+                clauses.append("(" + " OR ".join(rating_parts) + ")" if rating_parts else "0")
+
         where = " AND ".join(clauses)
         page = max(1, int(page))
         page_size = max(1, min(100, int(page_size)))
@@ -732,10 +887,14 @@ class MovieDatabase:
             )
 
     def list_action_types(self) -> list[dict[str, str]]:
-        rows = self.conn.execute(
-            "SELECT action, scope FROM library_action_types ORDER BY scope, action"
-        ).fetchall()
-        return [dict(row) for row in rows]
+        """Return the supported Movies actions in the order used by the card controls."""
+        return [
+            {"action": "Like", "scope": "user"},
+            {"action": "Dislike", "scope": "user"},
+            {"action": "Neutral", "scope": "user"},
+            {"action": "Save for later", "scope": "user"},
+            {"action": "Seen", "scope": "global"},
+        ]
 
     def set_action(
         self, show_id: str, action: str, *, user_id: str, active: bool

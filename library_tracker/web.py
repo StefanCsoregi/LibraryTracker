@@ -801,7 +801,6 @@ def create_app(
             last_refresh_status=stats["last_refresh_status"],
             unread_errors=stats["unread_errors"],
             active_nav="movies",
-            countries=list(app_config.movie_api.countries),
             default_country=app_config.movie_api.countries[0],
             page_size=app_config.web.page_size,
         )
@@ -810,22 +809,32 @@ def create_app(
     @login_required(None)
     def api_shows() -> Response:
         movie_db = get_movie_db()
-        country = request.args.get("country", app_config.movie_api.countries[0]).strip().lower()
-        if country not in app_config.movie_api.countries:
-            return jsonify({"error": "Country is not configured."}), 400
+        # Movies use the first configured country internally; country is not a user-facing filter.
+        country = app_config.movie_api.countries[0].strip().lower()
+
+        def selected_values(name: str) -> list[str] | None:
+            if name in request.args:
+                return request.args.getlist(name)
+            if request.args.get(f"{name}_explicit") == "1":
+                return []
+            return None
+
         try:
             page = max(1, int(request.args.get("page", "1")))
         except ValueError:
             page = 1
         rows, total = movie_db.search_shows(
             query=request.args.get("q", ""),
-            show_type=request.args.get("type", ""),
             country=country,
-            availability=request.args.get("availability", "all"),
-            action=request.args.get("action", ""),
             user_id=session.get("username", ""),
             page=page,
             page_size=app_config.web.page_size,
+            show_types=selected_values("types"),
+            availabilities=selected_values("availability"),
+            actions=selected_values("actions"),
+            genres=selected_values("genres"),
+            providers=selected_values("providers"),
+            age_ratings=selected_values("age_ratings"),
         )
         shows = []
         for row in rows:
@@ -854,7 +863,7 @@ def create_app(
             "total": total,
             "page": page,
             "page_size": app_config.web.page_size,
-            "countries": list(app_config.movie_api.countries),
+            "filter_options": movie_db.get_filter_options(country),
             "action_types": movie_db.list_action_types(),
         })
 
