@@ -64,12 +64,18 @@ def _enrich_country_shows_with_tmdb(
                 include_providers=True,
             )
             show.update(enriched)
+            if cancel_check is not None:
+                cancel_check()
             failure_messages = enriched.get("tmdbEnrichmentErrors") or []
             if failure_messages:
                 consecutive_errors += 1
                 errors.extend(f"{show.get('title')}: {message}" for message in failure_messages)
             else:
                 consecutive_errors = 0
+        except RefreshCancelledError:
+            if hasattr(movie_db, "update_tmdb_enrichment"):
+                movie_db.update_tmdb_enrichment(shows[:index])
+            raise
         except Exception as exc:
             consecutive_errors += 1
             errors.append(f"{show.get('title')}: {exc}")
@@ -350,6 +356,7 @@ def run_refresh(
                         batch_num = (batch_idx // batch_size) + 1
                         try:
                             prices = api_client.fetch_prices_batch(batch)
+                            _check_refresh_cancelled(database)
                             updated_rows, not_found = database.update_prices(
                                 prices,
                                 queried_nsuids=batch,
