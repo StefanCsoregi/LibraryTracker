@@ -21,6 +21,7 @@ from library_tracker.config import (
 )
 from library_tracker.database import GameDatabase
 from library_tracker.models import GameRecord, PriceInfo, UserAction
+from library_tracker.movie_library import MovieDatabase
 from library_tracker.web import create_app
 
 REPO_CONFIG = Path(__file__).resolve().parent.parent / "config.yaml"
@@ -364,6 +365,39 @@ class TestWebApp(unittest.TestCase):
         for action in ["Like", "Dislike", "Neutral", "Save for later", "Seen"]:
             self.assertIn('value="' + action + '"', page)
         self.assertNotIn('value="Bought"', page)
+
+    def test_movies_api_supports_multi_select_filters_and_returns_filter_options(self) -> None:
+        self._login()
+        with MovieDatabase(self.db_path) as movie_db:
+            movie = {
+                "id": "watchmode:movie-1",
+                "showType": "movie",
+                "title": "Drama Feature",
+                "releaseYear": 2024,
+                "genres": [{"id": 18, "name": "Drama"}],
+                "ageRatings": [{"country": "RO", "releases": [{"certification": "AP-12"}]}],
+                "streamingOptions": {"ro": [{
+                    "service": {
+                        "id": "8", "name": "Netflix",
+                        "logo": "https://image.test/netflix.png",
+                    },
+                    "type": "sub",
+                }]},
+                "imageSet": {"verticalPoster": "https://image.test/poster.jpg"},
+            }
+            movie_db.refresh_country("ro", ["netflix"], [movie])
+
+        response = self.client.get(
+            "/api/shows?types=movie&availability=available&actions=No+action"
+            "&genres=Drama&providers=8&age_ratings=AP-12"
+        )
+        self.assertEqual(response.status_code, 200)
+        payload = response.get_json()
+        self.assertEqual([item["show_id"] for item in payload["shows"]], ["watchmode:movie-1"])
+        self.assertEqual(payload["shows"][0]["age_ratings"][0]["releases"][0]["certification"], "AP-12")
+        self.assertEqual(payload["filter_options"]["providers"][0]["logo"], "https://image.test/netflix.png")
+        self.assertEqual([item["action"] for item in payload["action_types"]],
+                         ["Like", "Dislike", "Neutral", "Save for later", "Seen"])
 
     def test_header_shows_list_specific_refresh_dates_only_on_list_pages(self) -> None:
         self._login()
