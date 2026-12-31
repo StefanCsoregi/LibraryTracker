@@ -282,8 +282,10 @@ def create_app(
                 return True
         except OSError:
             pass
-        db = get_db()
-        return db.is_refresh_in_progress()
+        # The process lock is authoritative. The database flag is diagnostic
+        # state and can remain set after an interrupted refresh, which would
+        # otherwise leave the header spinner running indefinitely.
+        return False
 
     @app.teardown_appcontext
     def close_db(_exc: BaseException | None) -> None:
