@@ -91,6 +91,15 @@ def _enrich_country_shows_with_tmdb(
     )
     return errors
 
+class RefreshCancelledError(RuntimeError):
+    """Raised when an administrator requests cancellation of an active refresh."""
+
+
+def _check_refresh_cancelled(database: GameDatabase) -> None:
+    if database.get_metadata("refresh_cancel_requested") == "1":
+        raise RefreshCancelledError("Refresh stopped by an administrator.")
+
+
 class RefreshAlreadyRunningError(RuntimeError):
     """Raised when another refresh holds the lock file."""
 
@@ -157,6 +166,7 @@ def run_refresh(
 
         start_monotonic = time.monotonic()
         try:
+            database.set_metadata("refresh_cancel_requested", "0")
             stats = database.start_refresh_run(
                 trigger_type=trigger_type, started_at=utc_now()
             )
@@ -182,6 +192,7 @@ def run_refresh(
         errors: list[str] = []
 
         try:
+            _check_refresh_cancelled(database)
             # Step 0: Fetch and persist the Watchmode catalogue only.
             # TMDB enrichment is deliberately deferred until after Nintendo games and prices.
             movie_cfg = config.movie_api
@@ -214,7 +225,12 @@ def run_refresh(
                         )
                         for country in movie_cfg.countries:
                             try:
-                                country_shows = movie_client.fetch_country_shows(country, movie_cfg.providers)
+                                _check_refresh_cancelled(database)
+                                country_shows = movie_client.fetch_country_shows(
+                                    country, movie_cfg.providers,
+                                    cancel_check=lambda: _check_refresh_cancelled(database),
+                                )
+                                _check_refresh_cancelled(database)
                                 added_shows, updated_shows = movie_db.refresh_country(
                                     country, list(movie_cfg.providers), country_shows,
                                     clear_legacy_library_once=True,
@@ -269,6 +285,7 @@ def run_refresh(
                 for total_found, page_start, games_page in api_client.iter_game_pages(
                     max_games=max_games
                 ):
+                    _check_refresh_cancelled(database)
                     stats.total_found = total_found
                     stats.games_fetched += len(games_page)
                     added, updated = database.upsert_games(games_page)
@@ -316,6 +333,7 @@ def run_refresh(
                     total_batches = (len(fetched_nsuids) + batch_size - 1) // batch_size
     
                     for batch_idx in range(0, len(fetched_nsuids), batch_size):
+                        _check_refresh_cancelled(database)
                         batch = fetched_nsuids[batch_idx : batch_idx + batch_size]
                         batch_num = (batch_idx // batch_size) + 1
                         try:
@@ -383,8 +401,10 @@ def run_refresh(
                         request_delay=tmdb_cfg.request_delay_seconds,
                     )
                     for country, country_shows in pending_tmdb_countries:
+                        _check_refresh_cancelled(database)
                         tmdb_errors = _enrich_country_shows_with_tmdb(
-                            tmdb_client, movie_db, country, country_shows, database=database
+                            tmdb_client, movie_db, country, country_shows, database=database,
+                            cancel_check=lambda: _check_refresh_cancelled(database),
                         )
                         if tmdb_errors:
                             sample = "; ".join(tmdb_errors[:5])
@@ -420,6 +440,16 @@ def run_refresh(
             if errors:
                 stats.error_message = "; ".join(errors[:5])
 
+        except RefreshCancelledError as exc:
+            stats.status = "cancelled"
+            stats.error_message = str(exc)
+            database.record_refresh_error(
+                run_id=stats.run_id,
+                stage="refresh-cancelled",
+                message=str(exc),
+                details="The refresh stopped at the next safe checkpoint. Data already saved remains available.",
+            )
+            logger.warning("Refresh run %s cancelled: %s", stats.run_id, exc)
         except Exception as exc:
             stats.status = "failed"
             stats.error_message = str(exc)
@@ -432,6 +462,7 @@ def run_refresh(
             logger.exception("Refresh run %s failed: %s", stats.run_id, exc)
             raise
         finally:
+            database.set_metadata("refresh_cancel_requested", "0")
             stats.duration_seconds = round(time.monotonic() - start_monotonic, 2)
             database.finish_refresh_run(stats, finished_at=utc_now())
             logger.info(
