@@ -803,6 +803,8 @@ def create_app(
             active_nav="movies",
             default_country=app_config.movie_api.countries[0],
             page_size=app_config.web.page_size,
+            configured_providers=list(app_config.movie_api.providers),
+            provider_aliases=app_config.movie_api.provider_aliases,
         )
     
     @app.get("/api/shows")
