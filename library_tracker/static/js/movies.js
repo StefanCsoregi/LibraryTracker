@@ -14,7 +14,7 @@
   const toast = document.getElementById("toast");
   const ACTIONS = [
     { action: "Like", icon: "👍", label: "Like" },
-    { action: "Private like", icon: "💜", label: "Like" },
+    { action: "Private like", icon: "", label: "Like" },
     { action: "Dislike", icon: "👎", label: "Dislike" },
     { action: "Neutral", icon: "😐", label: "Neutral" },
     { action: "Save for later", icon: "🔖", label: "Later" },
@@ -33,6 +33,25 @@
     if (className) node.className = className;
     if (text !== undefined && text !== null) node.textContent = String(text);
     return node;
+  }
+
+  function createIncognitoIcon() {
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.setAttribute("viewBox", "0 0 24 24");
+    svg.setAttribute("width", "20");
+    svg.setAttribute("height", "20");
+    svg.setAttribute("fill", "none");
+    svg.setAttribute("stroke", "currentColor");
+    svg.setAttribute("stroke-width", "1.8");
+    svg.setAttribute("stroke-linecap", "round");
+    svg.setAttribute("stroke-linejoin", "round");
+    svg.setAttribute("aria-hidden", "true");
+    const hat = document.createElementNS(svg.namespaceURI, "path");
+    hat.setAttribute("d", "M4 13.5c.5-4.2 3.4-7 8-7s7.5 2.8 8 7H4Z M2.5 13.5h19");
+    const glasses = document.createElementNS(svg.namespaceURI, "path");
+    glasses.setAttribute("d", "M4 15h6l1 3h2l1-3h6 M4 15v2.5c0 1 1 1.5 3 1.5s3-.5 3-1.5V15 M14 15v2.5c0 1 1 1.5 3 1.5s3-.5 3-1.5V15");
+    svg.append(hat, glasses);
+    return svg;
   }
 
   function checkedValues(name) {
@@ -285,7 +304,10 @@
         button.title = definition.label;
         button.setAttribute("aria-label", definition.label);
         button.setAttribute("aria-pressed", current.has(definition.action) ? "true" : "false");
-        button.append(el("span", "show-action-icon", definition.icon), el("span", "show-action-label", definition.label));
+        const actionIcon = el("span", "show-action-icon");
+        if (definition.action === "Private like") actionIcon.append(createIncognitoIcon());
+        else actionIcon.textContent = definition.icon;
+        button.append(actionIcon, el("span", "show-action-label", definition.label));
         actions.append(button);
       }
 
