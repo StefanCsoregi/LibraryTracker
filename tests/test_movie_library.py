@@ -379,12 +379,18 @@ class TestMovieDatabase(unittest.TestCase):
     def test_age_rating_variants_normalize_to_the_same_numeric_value(self):
         variants = ["+12", "12", "12+", "AP-12", "AP - 12", "A.P. - 12", "A.P.-12", "PG-12", "N-12", "NC-12"]
         self.assertEqual({MovieDatabase._normalize_age_rating(value) for value in variants}, {"12"})
-        self.assertEqual(MovieDatabase._normalize_age_rating("UNRATED"), "UNRATED")
-        self.assertEqual(MovieDatabase._normalize_age_rating("Unrated"), "UNRATED")
-        self.assertEqual(MovieDatabase._normalize_age_rating("A.G."), "AG")
-        self.assertEqual(MovieDatabase._normalize_age_rating("AG"), "AG")
-        self.assertEqual(MovieDatabase._normalize_age_rating("A.P."), "AP")
-        self.assertEqual(MovieDatabase._normalize_age_rating("AP"), "AP")
+        self.assertEqual(
+            {MovieDatabase._normalize_age_rating(value) for value in ["UNRATED", "Unrated"]},
+            {"Unrated"},
+        )
+        self.assertEqual(
+            {MovieDatabase._normalize_age_rating(value) for value in ["AG", "A.G."]},
+            {"AG"},
+        )
+        self.assertEqual(
+            {MovieDatabase._normalize_age_rating(value) for value in ["AP", "A.P."]},
+            {"AP"},
+        )
 
     def test_movie_action_list_has_only_requested_actions_in_display_order(self):
         with tempfile.TemporaryDirectory() as tmp:

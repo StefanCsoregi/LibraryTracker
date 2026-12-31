@@ -143,6 +143,10 @@
 
   function normalizeAgeRating(value) {
     const raw = String(value || "").trim().toUpperCase();
+    const compact = raw.replace(/[^A-Z0-9]/g, "");
+    if (compact === "UNRATED") return "Unrated";
+    if (compact === "AG") return "AG";
+    if (compact === "AP") return "AP";
     const digits = raw.replace(/[^0-9]/g, "");
     return digits || raw.replace(/[^A-Z0-9]/g, "");
   }

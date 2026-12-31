@@ -687,6 +687,13 @@ class MovieDatabase:
     @staticmethod
     def _normalize_age_rating(value: Any) -> str:
         raw = str(value or "").strip().upper()
+        compact = "".join(character for character in raw if character.isalnum())
+        if compact == "UNRATED":
+            return "Unrated"
+        if compact == "AG":
+            return "AG"
+        if compact == "AP":
+            return "AP"
         digits = "".join(character for character in raw if character.isdigit())
         if digits:
             return digits
