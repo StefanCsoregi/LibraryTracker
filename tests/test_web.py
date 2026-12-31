@@ -38,6 +38,7 @@ class TestWebApp(unittest.TestCase):
                 base_config.web,
                 secret_key="test-secret-key",
                 auth=WebAuthConfig(
+                    users_secret_ocid=None,
                     users=(
                         WebUserConfig(
                             username="owner",
