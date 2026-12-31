@@ -92,21 +92,21 @@ class StoreApiConfig:
 class MovieApiConfig:
     """Watchmode API and streaming-provider settings."""
 
-    enabled: bool = False
-    api_key_secret_ocid: str | None = None
-    base_url: str = "https://api.watchmode.com/v1"
-    countries: tuple[str, ...] = ("ro",)
-    providers: tuple[str, ...] = ("netflix", "prime", "hbo", "disney", "rakutentv")
-    request_timeout_seconds: int = 30
-    request_delay_seconds: float = 0.2
-    max_retries: int = 3
-    retry_backoff_seconds: float = 2.0
+    enabled: bool
+    api_key_secret_ocid: str | None
+    base_url: str
+    countries: tuple[str, ...]
+    providers: tuple[str, ...]
+    page_size: int
+    request_timeout_seconds: int
+    request_delay_seconds: float
+    max_retries: int
+    retry_backoff_seconds: float
 
     @property
     def catalogs(self) -> tuple[str, ...]:
         """Legacy alias retained for integrations that read the former setting."""
         return self.providers
-
 
 @dataclass(frozen=True)
 class TmdbApiConfig:
