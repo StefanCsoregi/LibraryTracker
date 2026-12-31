@@ -348,6 +348,23 @@ class TestWebApp(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertNotIn(b'id="refresh-data-btn"', response.data)
 
+    def test_movies_page_uses_games_style_filters_and_requested_defaults(self) -> None:
+        self._login()
+        response = self.client.get("/")
+        self.assertEqual(response.status_code, 200)
+        page = response.data.decode()
+        self.assertIn('id="filters-panel"', page)
+        self.assertIn('id="open-filters-btn"', page)
+        self.assertNotIn('id="show-country"', page)
+        self.assertRegex(page, r'name="types" value="movie" checked')
+        self.assertRegex(page, r'name="types" value="series"(?! checked)')
+        self.assertRegex(page, r'name="availability" value="available" checked')
+        self.assertRegex(page, r'name="availability" value="unavailable"(?! checked)')
+        self.assertRegex(page, r'name="actions" value="No action" checked')
+        for action in ["Like", "Dislike", "Neutral", "Save for later", "Seen"]:
+            self.assertIn('value="' + action + '"', page)
+        self.assertNotIn('value="Bought"', page)
+
     def test_header_shows_list_specific_refresh_dates_only_on_list_pages(self) -> None:
         self._login()
         with GameDatabase(self.db_path) as db:
