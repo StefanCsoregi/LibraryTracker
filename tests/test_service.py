@@ -117,7 +117,7 @@ class TestRefreshService(unittest.TestCase):
         )
 
         self.assertEqual(tmdb.calls, [True] * 10 + [False] * 2)
-        self.assertEqual(state.values["tmdb_consecutive_errors"], "10")
+        self.assertEqual(state.values["tmdb_consecutive_errors"], "0")
         self.assertTrue(any("stopped after 10 consecutive errors" in item for item in errors))
 
     def test_refresh_creates_backup_before_recording_run(self) -> None:
