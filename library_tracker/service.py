@@ -43,7 +43,7 @@ def _enrich_country_shows_with_tmdb(
     for index, show in enumerate(shows, start=1):
         show_id = str(show["id"])
         state = cached.get(show_id)
-        is_new_title = state is None
+        needs_metadata = state is None or not state.get("tmdb_metadata_checked_at")
         if state:
             if not show.get("tmdbId") and state.get("tmdb_id"):
                 show["tmdbId"] = state["tmdb_id"]
@@ -52,7 +52,7 @@ def _enrich_country_shows_with_tmdb(
         try:
             enriched = tmdb_client.enrich_show(
                 show, country=country,
-                include_metadata=is_new_title and not metadata_circuit_open,
+                include_metadata=needs_metadata and not metadata_circuit_open,
                 include_providers=True,
             )
             show.update(enriched)
