@@ -394,6 +394,32 @@ class TestWebApp(unittest.TestCase):
         )
         self.assertEqual(denied.status_code, 403)
 
+    def test_admin_can_request_stop_of_active_refresh(self) -> None:
+        csrf = self._login()
+        with patch("library_tracker.web.is_refresh_running", return_value=True):
+            response = self.client.post(
+                "/api/admin/stop-refresh",
+                headers={"X-CSRF-Token": csrf},
+            )
+        self.assertEqual(response.status_code, 202)
+        self.assertEqual(response.get_json()["status"], "stop_requested")
+        with GameDatabase(self.db_path) as db:
+            self.assertEqual(db.get_metadata("refresh_cancel_requested"), "1")
+
+        self.client.post("/logout", data={"csrf_token": csrf})
+        reader_csrf = self._login("reader", "reader-test-password")
+        with patch("library_tracker.web.is_refresh_running", return_value=True):
+            denied = self.client.post(
+                "/api/admin/stop-refresh",
+                headers={"X-CSRF-Token": reader_csrf},
+            )
+        self.assertEqual(denied.status_code, 403)
+
+    def test_admin_stop_refresh_requires_csrf(self) -> None:
+        self._login()
+        response = self.client.post("/api/admin/stop-refresh")
+        self.assertEqual(response.status_code, 403)
+
     def test_admin_can_trigger_manual_refresh_and_readers_cannot(self) -> None:
         csrf = self._login()
         with patch("library_tracker.web.run_refresh") as mock_refresh:
