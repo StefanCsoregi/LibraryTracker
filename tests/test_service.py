@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import replace
+from dataclasses import replace
 from decimal import Decimal
 from pathlib import Path
 import tempfile
@@ -145,7 +146,7 @@ class TestRefreshService(unittest.TestCase):
     def test_refresh_creates_backup_before_recording_run(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             db_path = Path(tmp) / "games.db"
-            cfg = AppConfig(database=DatabaseConfig(path=db_path))
+            cfg = replace(load_config(), database=DatabaseConfig(path=db_path))
             with GameDatabase(db_path) as db:
                 db.upsert_games([GameRecord(fs_id="1", title="Existing game")])
 
@@ -164,7 +165,7 @@ class TestRefreshService(unittest.TestCase):
     def test_full_refresh_marks_missing_and_explicitly_removed_games_unavailable(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             db_path = Path(tmp) / "games.db"
-            cfg = AppConfig(database=DatabaseConfig(path=db_path))
+            cfg = replace(load_config(), database=DatabaseConfig(path=db_path))
             with GameDatabase(db_path) as db:
                 db.upsert_games(
                     [
@@ -203,7 +204,7 @@ class TestRefreshService(unittest.TestCase):
     def test_partial_catalog_refresh_does_not_change_availability(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             db_path = Path(tmp) / "games.db"
-            cfg = AppConfig(database=DatabaseConfig(path=db_path))
+            cfg = replace(load_config(), database=DatabaseConfig(path=db_path))
             with GameDatabase(db_path) as db:
                 db.upsert_games(
                     [
