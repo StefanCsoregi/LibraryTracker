@@ -24,6 +24,8 @@
   let actionTypes = ACTIONS;
   let filterOptionsLoaded = false;
   let searchTimer = null;
+  const initialParams = new URLSearchParams(window.location.search);
+  let reloadAfterOptions = false;
 
   function el(tag, className, text) {
     const node = document.createElement(tag);
@@ -75,6 +77,15 @@
     addFilterGroup("filter-genres", "genres", options.genres || []);
     addFilterGroup("filter-providers", "providers", options.providers || [], true);
     addFilterGroup("filter-age-ratings", "age_ratings", options.age_ratings || []);
+    for (const name of ["genres", "providers", "age_ratings"]) {
+      if (initialParams.has(name) || initialParams.get(name + "_explicit") === "1") {
+        const selected = new Set(initialParams.getAll(name));
+        form.querySelectorAll('input[name="' + name + '"]').forEach(input => {
+          input.checked = selected.has(input.value);
+        });
+        reloadAfterOptions = true;
+      }
+    }
     filterOptionsLoaded = true;
   }
 
@@ -241,6 +252,8 @@
     if (searchInput.value.trim()) params.set("q", searchInput.value.trim());
     const groups = ["types", "availability", "actions", "genres", "providers", "age_ratings"];
     for (const name of groups) {
+      const available = allValues(name);
+      if (!available.length) continue;
       const selected = checkedValues(name);
       if (selected.length) selected.forEach(value => params.append(name, value));
       else params.set(name + "_explicit", "1");
@@ -319,6 +332,11 @@
       if (!response.ok) throw new Error(data.error || "Unable to load streaming library.");
       actionTypes = ACTIONS;
       hydrateFilterOptions(data.filter_options || {});
+      if (reloadAfterOptions) {
+        reloadAfterOptions = false;
+        loadShows();
+        return;
+      }
       renderShows(data.shows || []);
       totalPages = Math.max(1, Math.ceil((data.total || 0) / (data.page_size || boot.pageSize || 30)));
       const start = data.total ? (page - 1) * (data.page_size || boot.pageSize || 30) + 1 : 0;
@@ -381,5 +399,14 @@
   });
   previous.addEventListener("click", () => { if (page > 1) { page -= 1; loadShows(); } });
   next.addEventListener("click", () => { if (page < totalPages) { page += 1; loadShows(); } });
+  for (const name of ["types", "availability", "actions"]) {
+    if (initialParams.has(name) || initialParams.get(name + "_explicit") === "1") {
+      const selected = new Set(initialParams.getAll(name));
+      form.querySelectorAll('input[name="' + name + '"]').forEach(input => {
+        input.checked = selected.has(input.value);
+      });
+    }
+  }
+  if (initialParams.has("q")) searchInput.value = initialParams.get("q") || "";
   loadShows();
 })();
