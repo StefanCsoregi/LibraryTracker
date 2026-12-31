@@ -146,6 +146,30 @@ class TestTMDBClient(unittest.TestCase):
         self.assertTrue(session.calls[1][0].endswith("/tv/202"))
         self.assertTrue(session.calls[2][0].endswith("/tv/202/watch/providers"))
 
+    def test_logs_only_the_first_tmdb_request_and_response(self):
+        session = _Session([
+            _Response({"movie_results": [], "tv_results": []}),
+            _Response({"results": {"RO": {}}}),
+        ])
+        client = TMDBClient(
+            "test-token", base_url="https://api.themoviedb.org/3",
+            language="en-US", timeout=30, max_retries=0, retry_backoff=0,
+            request_delay=0, user_agent="LibraryTracker/test", session=session,
+        )
+
+        with self.assertLogs("library_tracker.tmdb", level="INFO") as captured:
+            client.enrich_show(
+                {"showType": "movie", "title": "Unknown", "imdbId": "tt9999999"},
+                country="RO",
+            )
+
+        request_logs = [line for line in captured.output if "First TMDB request:" in line]
+        response_logs = [line for line in captured.output if "First TMDB response body:" in line]
+        self.assertEqual(len(request_logs), 1)
+        self.assertEqual(len(response_logs), 1)
+        self.assertIn("GET https://api.themoviedb.org/3/find/tt9999999", request_logs[0])
+        self.assertIn('"movie_results":[]', response_logs[0])
+
     def test_existing_title_refreshes_providers_without_fetching_metadata(self):
         providers = {
             "results": {
