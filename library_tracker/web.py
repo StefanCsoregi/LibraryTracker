@@ -13,6 +13,7 @@ import json
 import os
 from pathlib import Path
 import secrets
+import subprocess
 from typing import Any, Callable
 import threading
 
@@ -463,6 +464,99 @@ def create_app(
         db = get_db()
         db.set_refresh_settings(movies=movies_enabled, games=games_enabled)
         return jsonify({"settings": db.get_refresh_settings()})
+
+    @app.post("/api/admin/server-action")
+    @admin_required
+    def api_admin_server_action() -> Any:
+        if not _validate_csrf():
+            return jsonify({"error": "Invalid CSRF token."}), 403
+        payload = request.get_json(silent=True) or {}
+        action = str(payload.get("action") or "").strip()
+        if payload.get("confirm") is not True:
+            return jsonify({"error": "Confirmation is required."}), 400
+
+        if action == "pull":
+            repo_path = Path(__file__).resolve().parents[1]
+            command = ["/usr/bin/git", "-C", str(repo_path), "pull", "--ff-only", "origin", "main"]
+            success_message = "Code pulled from GitHub successfully."
+        elif action in {"restart-daemon", "restart-web"}:
+            service_name = {
+                "restart-daemon": "library-tracker",
+                "restart-web": "library-tracker-web",
+            }[action]
+            if action == "restart-web":
+                command = [
+                    "/usr/bin/sudo", "-n", "/usr/bin/systemd-run",
+                    "--unit=library-tracker-web-admin-restart",
+                    "--on-active=3s",
+                    "/usr/bin/systemctl", "restart", service_name,
+                ]
+                success_message = "Restart scheduled; waiting for the web service to return."
+            else:
+                command = ["/usr/bin/sudo", "-n", "/usr/bin/systemctl", "restart", service_name]
+                success_message = f"{service_name} restarted successfully."
+        else:
+            return jsonify({"error": "Unsupported server action."}), 400
+
+        try:
+            result = subprocess.run(
+                command, capture_output=True, text=True, timeout=180, check=False
+            )
+        except subprocess.TimeoutExpired:
+            return jsonify({"error": "The operation timed out."}), 504
+        except OSError as exc:
+            return jsonify({"error": f"Could not run operation: {exc}"}), 500
+
+        output = (result.stdout or "") + (result.stderr or "")
+        if result.returncode != 0:
+            return jsonify({
+                "error": f"Operation failed (exit code {result.returncode}).",
+                "output": output[-12000:],
+            }), 500
+        return jsonify({"message": success_message, "output": output[-12000:]})
+
+    @app.get("/api/admin/logs")
+    @admin_required
+    def api_admin_logs() -> Any:
+        service = request.args.get("service", "library-tracker")
+        if service not in {"library-tracker", "library-tracker-web"}:
+            return jsonify({"error": "Unsupported service."}), 400
+        try:
+            requested_lines = int(request.args.get("lines", "150"))
+        except (TypeError, ValueError):
+            return jsonify({"error": "Log count must be a whole number."}), 400
+        if not 1 <= requested_lines <= 2000:
+            return jsonify({"error": "Log count must be between 1 and 2000."}), 400
+
+        search_text = request.args.get("search", "").strip()
+        command = [
+            "/usr/bin/journalctl", "-u", service, "--no-pager",
+            "-o", "short-iso", "-n", "5000",
+        ]
+        try:
+            result = subprocess.run(
+                command, capture_output=True, text=True, timeout=30, check=False
+            )
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            return jsonify({"error": f"Could not read service logs: {exc}"}), 500
+        if result.returncode != 0:
+            return jsonify({
+                "error": "Could not read service logs. Ensure the web-service user can read the systemd journal.",
+                "details": (result.stderr or "")[-4000:],
+            }), 500
+
+        log_lines = result.stdout.splitlines()
+        if search_text:
+            needle = search_text.casefold()
+            log_lines = [line for line in log_lines if needle in line.casefold()]
+        selected = log_lines[-requested_lines:]
+        return jsonify({
+            "service": service,
+            "requested_lines": requested_lines,
+            "search": search_text,
+            "total_matching_lines": len(log_lines),
+            "logs": selected,
+        })
 
     @app.post("/api/admin/database-query")
     @admin_required

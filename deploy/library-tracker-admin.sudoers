@@ -1,0 +1,6 @@
+# Installed as /etc/sudoers.d/library-tracker-admin (mode 0440).
+# Restrict the web application account to restarting only these two services
+# and scheduling the delayed self-restart of the web service.
+ubuntu ALL=(root) NOPASSWD: /usr/bin/systemctl restart library-tracker
+ubuntu ALL=(root) NOPASSWD: /usr/bin/systemctl restart library-tracker-web
+ubuntu ALL=(root) NOPASSWD: /usr/bin/systemd-run --unit=library-tracker-web-admin-restart --on-active=3s /usr/bin/systemctl restart library-tracker-web

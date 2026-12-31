@@ -16,6 +16,8 @@
     .admin-table th{position:sticky;top:0;background:var(--card-bg,#20242b)}
     .admin-help{font-size:13px;color:var(--muted-color,#999);line-height:1.5}
     .admin-status{font-size:13px;margin-top:10px;min-height:18px}
+    .admin-log-output{min-height:260px;max-height:620px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.5 ui-monospace,SFMono-Regular,Consolas,monospace}
+    .admin-server-actions{display:flex;flex-wrap:wrap;gap:10px}
     @media(min-width:900px){.admin-grid{grid-template-columns:1fr 1fr}}
   </style>
 {% endblock %}
@@ -31,6 +33,36 @@
       <p class="admin-help">Last Games Refresh: <strong id="last-games-refresh" data-refresh-date data-iso="{{ last_games_refresh_at or '' }}">{{ last_games_refresh_at or 'Never' }}</strong></p>
       <div class="admin-actions"><button type="button" class="btn btn-primary" id="save-refresh-settings">Save settings</button><span class="admin-status" id="refresh-settings-status" role="status"></span></div>
     </div>
+  </section>
+  <section class="admin-panel" style="max-width:1200px;margin:20px auto 0">
+    <h1>Server management</h1>
+    <p class="admin-help">These actions affect the running Oracle Cloud instance. Each operation asks for confirmation before it is sent to the server.</p>
+    <div class="admin-server-actions">
+      <button type="button" class="btn btn-primary" id="admin-pull-code">Pull code from GitHub</button>
+      <button type="button" class="btn" id="admin-restart-daemon">Restart library-tracker</button>
+      <button type="button" class="btn" id="admin-restart-web">Restart library-tracker-web</button>
+    </div>
+    <div class="admin-status" id="server-action-status" role="status" aria-live="polite"></div>
+  </section>
+  <section class="admin-panel" style="max-width:1200px;margin:20px auto 0">
+    <h1>Latest service logs</h1>
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;align-items:end">
+      <label>Service
+        <select id="admin-log-service" class="input">
+          <option value="library-tracker">library-tracker</option>
+          <option value="library-tracker-web">library-tracker-web</option>
+        </select>
+      </label>
+      <label>Number of log lines
+        <input id="admin-log-lines" class="input" type="number" min="1" max="2000" value="150">
+      </label>
+      <label>Search text
+        <input id="admin-log-search" class="input" type="search" placeholder="Filter log messages">
+      </label>
+      <button type="button" class="btn btn-primary" id="admin-load-logs">Load logs</button>
+    </div>
+    <div class="admin-status" id="admin-logs-status" role="status" aria-live="polite"></div>
+    <div class="admin-output admin-log-output" id="admin-logs-output" aria-live="polite">Select a service and load its latest logs.</div>
   </section>
   <div class="admin-grid">
       <section class="admin-panel">
@@ -93,6 +125,75 @@
   <script>
     (() => {
       const csrf = document.querySelector('meta[name="csrf-token"]').content;
+      const serverStatus = document.getElementById("server-action-status");
+      async function runServerAction(action, label) {
+        if (!window.confirm("Are you sure you want to " + label + "?")) return;
+        const buttons = ["admin-pull-code", "admin-restart-daemon", "admin-restart-web"]
+          .map(id => document.getElementById(id));
+        buttons.forEach(button => button.disabled = true);
+        serverStatus.textContent = label + "…";
+        try {
+          const response = await fetch("/api/admin/server-action", {
+            method: "POST",
+            headers: {"Content-Type": "application/json", "X-CSRF-Token": csrf},
+            body: JSON.stringify({action, confirm: true})
+          });
+          const data = await response.json();
+          if (!response.ok) throw new Error(data.error || "Operation failed.");
+          serverStatus.textContent = data.message;
+          if (action === "restart-web") {
+            serverStatus.textContent = "Waiting for library-tracker-web to restart…";
+            let recovered = false;
+            for (let attempt = 0; attempt < 30; attempt += 1) {
+              await new Promise(resolve => window.setTimeout(resolve, 1000));
+              try {
+                const health = await fetch("/health", {cache: "no-store"});
+                if (health.ok) {
+                  recovered = true;
+                  break;
+                }
+              } catch (_) {}
+            }
+            if (!recovered) throw new Error("The web service did not become available within 30 seconds. Check its systemd logs.");
+            serverStatus.textContent = "library-tracker-web restarted successfully.";
+          }
+          if (data.output) serverStatus.textContent += " " + data.output.trim();
+        } catch (error) {
+          serverStatus.textContent = error.message;
+        } finally {
+          buttons.forEach(button => button.disabled = false);
+        }
+      }
+      document.getElementById("admin-pull-code").addEventListener("click", () =>
+        runServerAction("pull", "pull the latest code from GitHub"));
+      document.getElementById("admin-restart-daemon").addEventListener("click", () =>
+        runServerAction("restart-daemon", "restart library-tracker"));
+      document.getElementById("admin-restart-web").addEventListener("click", () =>
+        runServerAction("restart-web", "restart library-tracker-web"));
+
+      const logStatus = document.getElementById("admin-logs-status");
+      const logOutput = document.getElementById("admin-logs-output");
+      async function loadLogs() {
+        const service = document.getElementById("admin-log-service").value;
+        const lines = document.getElementById("admin-log-lines").value || "150";
+        const search = document.getElementById("admin-log-search").value;
+        logStatus.textContent = "Loading logs…";
+        try {
+          const params = new URLSearchParams({service, lines, search});
+          const response = await fetch("/api/admin/logs?" + params.toString());
+          const data = await response.json();
+          if (!response.ok) throw new Error(data.error || "Could not load logs.");
+          logOutput.textContent = data.logs.length ? data.logs.join("\n") : "No matching log entries.";
+          logStatus.textContent = data.logs.length + " line(s) shown; " +
+            data.total_matching_lines + " matching line(s) found.";
+        } catch (error) {
+          logOutput.textContent = error.message;
+          logStatus.textContent = "Log retrieval failed.";
+        }
+      }
+      document.getElementById("admin-load-logs").addEventListener("click", loadLogs);
+      loadLogs();
+
       const sqlInput = document.getElementById("admin-sql");
       const sqlStatus = document.getElementById("sql-status");
       const sqlOutput = document.getElementById("sql-output");

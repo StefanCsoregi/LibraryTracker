@@ -397,6 +397,54 @@ crontab -e
 
 ---
 
+### 9A. Enable Admin server controls and log viewing
+
+The Admin page can pull the latest code from the GitHub `main` branch, restart
+the two LibraryTracker systemd services, and view their recent journal logs.
+These endpoints are restricted to authenticated admin users and require CSRF
+validation. The restart buttons also require an explicit browser confirmation.
+
+The code pull runs as the `ubuntu` service account in
+`/opt/library_tracker` and uses `git pull --ff-only origin main`. Make sure the
+repository remote is configured with working GitHub authentication for that
+account and that the working tree is clean.
+
+To allow only the two requested service restarts, install the repository's
+restricted sudoers file:
+
+```bash
+sudo install -o root -g root -m 0440 \
+  /opt/library_tracker/deploy/library-tracker-admin.sudoers \
+  /etc/sudoers.d/library-tracker-admin
+sudo visudo -cf /etc/sudoers.d/library-tracker-admin
+```
+
+The included sudoers file assumes the Ubuntu deployment account is named
+`ubuntu`. If you use Oracle Linux with account `opc`, replace `ubuntu` with
+`opc` before installing it. It grants no general shell or systemctl access;
+it permits only the listed service restart commands and the fixed delayed
+restart command needed to restart the web service without cutting off its own
+HTTP response.
+
+To let the web service read the system journal without granting sudo access
+to journalctl, add its service account to the `systemd-journal` group:
+
+```bash
+sudo usermod -aG systemd-journal ubuntu
+sudo systemctl restart library-tracker-web
+```
+
+If the deployment account is `opc`, use that account instead. The Admin log
+viewer allows selecting either service, requests 1–2000 lines (default 150),
+and filters the returned recent journal entries by case-insensitive text.
+
+After installing these permissions, open **Admin → Server management**. Use
+**Pull code from GitHub** first, then restart whichever service needs to load
+the updated code. The pull action does not automatically restart either
+service.
+
+---
+
 ## 10. Troubleshooting
 
 - **Can't reach `http://<IP>:8080`**: Verify both the OCI VCN Ingress Rule *and* the VM firewall (`iptables`/`ufw`/`firewalld`), then confirm `curl http://127.0.0.1:8080/health` returns `{"status":"ok",...}` on the VM.
