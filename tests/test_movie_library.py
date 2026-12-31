@@ -8,7 +8,6 @@ from pathlib import Path
 from library_tracker.movie_library import (
     MovieApiError,
     MovieDatabase,
-    WATCHMODE_PAGE_SIZE,
     WatchmodeClient,
 )
 
@@ -80,7 +79,7 @@ class TestWatchmodeClient(unittest.TestCase):
                 "page": 1, "total_results": 2, "total_pages": 1,
             }),
         ])
-        client = WatchmodeClient("test-key", session=session, request_delay=0)
+        client = WatchmodeClient("test-key", base_url="https://api.watchmode.com/v1", timeout=30, max_retries=0, retry_backoff=0, request_delay=0, page_size=250, session=session)
         shows = client.fetch_country_shows(
             "ro", ["netflix", "prime", "hbo", "disney", "rakutentv"]
         )
@@ -99,7 +98,7 @@ class TestWatchmodeClient(unittest.TestCase):
         self.assertEqual(session.calls[0][1], {"regions": "RO"})
         list_params = session.calls[1][1]
         self.assertEqual(list_params["regions"], "RO")
-        self.assertEqual(list_params["limit"], WATCHMODE_PAGE_SIZE)
+        self.assertEqual(list_params["limit"], 250)
         self.assertEqual(list_params["limit"], 250)
         self.assertEqual(list_params["source_ids"], "1,2,3,4,5")
         self.assertEqual(list_params["types"], "movie,tv_series,tv_miniseries,tv_movie,short_film")
