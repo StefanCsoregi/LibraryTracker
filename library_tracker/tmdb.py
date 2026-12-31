@@ -166,15 +166,28 @@ class TMDBClient:
 
     def _fetch_metadata(self, show: dict[str, Any], tmdb_id: int) -> dict[str, Any]:
         show_type = "movie" if show.get("showType") == "movie" else "tv"
+        title = str(show.get("title") or f"TMDB {tmdb_id}")
         appended = "images,videos,release_dates,external_ids" if show_type == "movie" else "images,videos,content_ratings,external_ids"
-        details = self._get_json(
-            f"/{show_type}/{tmdb_id}",
-            {
-                "language": self.language,
-                "append_to_response": appended,
-                "include_image_language": f"{self.language.split('-')[0]},null",
-            },
+        started_at = time.monotonic()
+        logger.info(
+            "Starting TMDB detailed metadata retrieval: type=%s title=%r tmdb_id=%d.",
+            show_type, title, tmdb_id,
         )
+        try:
+            details = self._get_json(
+                f"/{show_type}/{tmdb_id}",
+                {
+                    "language": self.language,
+                    "append_to_response": appended,
+                    "include_image_language": f"{self.language.split('-')[0]},null",
+                },
+            )
+        except Exception:
+            logger.exception(
+                "TMDB detailed metadata retrieval failed: type=%s title=%r tmdb_id=%d.",
+                show_type, title, tmdb_id,
+            )
+            raise
         if not details.get("id"):
             raise TMDBApiError(f"TMDB returned incomplete details for {show_type} {tmdb_id}.")
 
@@ -240,7 +253,7 @@ class TMDBClient:
         imdb_id = details.get("imdb_id") or external_ids.get("imdb_id") or show.get("imdbId")
         poster_path = details.get("poster_path")
         backdrop_path = details.get("backdrop_path")
-        return {
+        result = {
             "tmdbId": int(details["id"]),
             "imdbId": imdb_id,
             "title": details.get("title") or details.get("name") or show.get("title"),
@@ -271,6 +284,13 @@ class TMDBClient:
             "seasons": seasons,
             "tmdbMetadataCheckedAt": _utc_now(),
         }
+        logger.info(
+            "Completed TMDB detailed metadata retrieval: type=%s title=%r tmdb_id=%d "
+            "posters=%d videos=%d genres=%d seasons=%d duration=%.2fs.",
+            show_type, title, tmdb_id, len(posters), len(videos), len(genres),
+            len(seasons), time.monotonic() - started_at,
+        )
+        return result
 
     def _fetch_providers(self, show: dict[str, Any], tmdb_id: int, country: str) -> dict[str, Any]:
         show_type = "movie" if show.get("showType") == "movie" else "tv"
