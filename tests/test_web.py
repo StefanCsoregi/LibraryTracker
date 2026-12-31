@@ -378,6 +378,8 @@ class TestWebApp(unittest.TestCase):
         self.assertIn(b'id="refresh-games-toggle" checked', page.data)
         self.assertIn(b'id="refresh-watchmode-toggle" checked', page.data)
         self.assertIn(b'id="stop-refresh-button"', page.data)
+        self.assertIn(b'<option value="library-tracker-web" selected>library-tracker-web (manual refreshes)</option>', page.data)
+        self.assertIn(b'<option value="library-tracker">library-tracker (scheduled refreshes)</option>', page.data)
         self.assertNotIn(b"watchmode-details-toggle", page.data)
         self.assertNotIn(b"watchmode-sources-toggle", page.data)
         self.assertEqual(page.data.count(b'<header class="site-header">'), 1)
