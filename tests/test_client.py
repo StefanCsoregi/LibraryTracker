@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import datetime, timezone
 from decimal import Decimal
 import unittest
+from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 from library_tracker.client import (
@@ -12,7 +14,7 @@ from library_tracker.client import (
     parse_game_doc,
     parse_price_entry,
 )
-from library_tracker.config import StoreApiConfig
+from library_tracker.config import load_config
 
 
 class TestClientParsing(unittest.TestCase):
@@ -109,7 +111,7 @@ class TestClientParsing(unittest.TestCase):
 
 class TestClientPaginationAndRetries(unittest.TestCase):
     def test_iter_game_pages_advances_start_and_rows(self) -> None:
-        cfg = StoreApiConfig(page_size=2, request_delay_seconds=0)
+        cfg = replace(load_config(Path(__file__).resolve().parent.parent / "config.yaml").api, page_size=2, request_delay_seconds=0)
         session = MagicMock()
 
         def make_resp(num_found: int, start: int, docs: list[dict]) -> MagicMock:
