@@ -409,7 +409,7 @@ def run_refresh(
             # only after Nintendo catalogue and pricing work has completed. The
             # Admin setting controls detailed metadata; provider availability is
             # still refreshed when detailed metadata retrieval is switched off.
-            if pending_tmdb_countries:
+            if pending_tmdb_countries and config.tmdb.enabled:
                 tmdb_cfg = config.tmdb
                 tmdb_client = None
                 movie_db = MovieDatabase(config.database.path)
