@@ -390,6 +390,16 @@ class MovieDatabase:
                 CREATE INDEX IF NOT EXISTS idx_library_actions_global
                     ON library_item_actions(item_type, action, is_active);
             """)
+            # Keep the Movies action vocabulary limited to the five supported actions.
+            self.conn.execute("""
+                DELETE FROM library_item_actions
+                WHERE item_type='show'
+                  AND action NOT IN ('Like', 'Dislike', 'Neutral', 'Save for later', 'Seen')
+            """)
+            self.conn.execute("""
+                DELETE FROM library_action_types
+                WHERE action NOT IN ('Like', 'Dislike', 'Neutral', 'Save for later', 'Seen')
+            """)
             # Additive migrations keep existing SQLite databases intact.
             existing_columns = {
                 row["name"] for row in self.conn.execute("PRAGMA table_info(shows)").fetchall()
