@@ -74,7 +74,7 @@ class TestTMDBClient(unittest.TestCase):
             }
         }
         session = _Session([_Response(details), _Response(providers)])
-        client = TMDBClient("test-token", session=session, request_delay=0)
+        client = TMDBClient("test-token", base_url="https://api.themoviedb.org/3", language="en-US", timeout=30, max_retries=0, retry_backoff=0, request_delay=0, session=session)
         result = client.enrich_show(
             {"showType": "movie", "title": "Example Movie", "tmdbId": 101, "imdbId": "tt0000101"},
             country="ro",
