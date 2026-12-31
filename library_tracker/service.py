@@ -50,8 +50,6 @@ def _enrich_country_shows_with_tmdb(
             try:
                 cancel_check()
             except RefreshCancelledError:
-                if index > 1 and hasattr(movie_db, "update_tmdb_enrichment"):
-                    movie_db.update_tmdb_enrichment(shows[:index - 1])
                 raise
         show_id = str(show["id"])
         state = cached.get(show_id)
@@ -68,6 +66,15 @@ def _enrich_country_shows_with_tmdb(
                 include_providers=True,
             )
             show.update(enriched)
+            # Persist each title as soon as its TMDB requests finish. Keeping this
+            # write inside the loop prevents a long country refresh from holding
+            # all enrichment in memory until the final title (or cancellation).
+            if hasattr(movie_db, "update_tmdb_enrichment"):
+                persisted = movie_db.update_tmdb_enrichment([show])
+                logger.debug(
+                    "Persisted TMDB enrichment country=%s title=%s rows=%d progress=%d/%d",
+                    country, show.get("title"), persisted, index, total,
+                )
             if cancel_check is not None:
                 cancel_check()
             failure_messages = enriched.get("tmdbEnrichmentErrors") or []
@@ -77,8 +84,6 @@ def _enrich_country_shows_with_tmdb(
             else:
                 consecutive_errors = 0
         except RefreshCancelledError:
-            if hasattr(movie_db, "update_tmdb_enrichment"):
-                movie_db.update_tmdb_enrichment(shows[:index])
             raise
         except Exception as exc:
             consecutive_errors += 1
@@ -101,8 +106,6 @@ def _enrich_country_shows_with_tmdb(
                 "TMDB enrichment progress country=%s processed=%d/%d consecutive_errors=%d metadata_stopped=%s",
                 country, index, total, consecutive_errors, metadata_circuit_open,
             )
-    if hasattr(movie_db, "update_tmdb_enrichment"):
-        movie_db.update_tmdb_enrichment(shows)
     logger.info(
         "TMDB enrichment completed country=%s processed=%d errors=%d metadata_stopped=%s",
         country, total, len(errors), metadata_circuit_open,
