@@ -148,7 +148,7 @@
     if (compact === "AG") return "AG";
     if (compact === "AP") return "AP";
     const digits = raw.replace(/[^0-9]/g, "");
-    return digits || raw;
+    return digits || raw.replace(/[^A-Z0-9]/g, "");
   }
 
   function getAgeRating(show) {
