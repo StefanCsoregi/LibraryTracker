@@ -26,7 +26,6 @@ logger = logging.getLogger(__name__)
 def _enrich_country_shows_with_tmdb(
     tmdb_client: TMDBClient,
     movie_db: MovieDatabase,
-    database: GameDatabase,
     country: str,
     shows: list[dict],
     database: GameDatabase | None = None,
@@ -52,8 +51,7 @@ def _enrich_country_shows_with_tmdb(
                 show["imdbId"] = state["imdb_id"]
         try:
             enriched = tmdb_client.enrich_show(
-                show,
-                country=country,
+                show, country=country,
                 include_metadata=is_new_title and not metadata_circuit_open,
                 include_providers=True,
             )
@@ -64,15 +62,12 @@ def _enrich_country_shows_with_tmdb(
                 errors.extend(f"{show.get('title')}: {message}" for message in failure_messages)
             else:
                 consecutive_errors = 0
-            if database is not None:
-                if database is not None:
-                database.set_metadata("tmdb_consecutive_errors", str(consecutive_errors))
         except Exception as exc:
             consecutive_errors += 1
-            database.set_metadata("tmdb_consecutive_errors", str(consecutive_errors))
             errors.append(f"{show.get('title')}: {exc}")
             logger.warning("TMDB enrichment failed for %s (%s): %s", show.get("title"), show_id, exc)
-
+        if database is not None:
+            database.set_metadata("tmdb_consecutive_errors", str(consecutive_errors))
         if consecutive_errors >= 10 and not metadata_circuit_open:
             metadata_circuit_open = True
             message = (
