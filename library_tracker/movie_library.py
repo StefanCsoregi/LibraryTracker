@@ -602,7 +602,7 @@ class MovieDatabase:
                 continue
             placeholders = ",".join("?" for _ in batch)
             rows = self.conn.execute(
-                f"SELECT show_id, tmdb_id, imdb_id FROM shows WHERE show_id IN ({placeholders})",
+                f"SELECT show_id, tmdb_id, imdb_id, tmdb_metadata_checked_at FROM shows WHERE show_id IN ({placeholders})",
                 batch,
             ).fetchall()
             for row in rows:
