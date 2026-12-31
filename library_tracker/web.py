@@ -32,6 +32,7 @@ from flask import (
 from .auth import load_users_from_oci
 from .captcha import generate_captcha_code, render_captcha_svg
 from .config import AppConfig, load_config
+from .logging_config import configure_logging
 from .database import GameDatabase
 from .models import UserAction, utc_now
 from .movie_library import MovieDatabase, WatchmodeClient, load_api_key_from_oci
@@ -233,6 +234,11 @@ def create_app(
         app_config = load_config(resolved_path)
     else:
         app_config = config
+
+    # Keep the web process at the configured level and format. Gunicorn sends
+    # stdout to journald; avoid sharing the daemon's rotating file handler
+    # across processes because RotatingFileHandler is not process-safe.
+    configure_logging(app_config, include_file=False)
 
     users = app_config.web.auth.users
     if not users:
