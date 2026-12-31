@@ -247,10 +247,6 @@ def run_refresh(
                         if movie_client is not None:
                             movie_client.close()
                         movie_db.close()
-                if movie_refresh_success and pending_tmdb_countries:
-                    completed_at = utc_now().isoformat().replace("+00:00", "Z")
-                    database.set_metadata("last_movies_refresh_at", completed_at)
-                    stats.movies_refreshed = True
             elif refresh_settings["movies"] and not refresh_settings.get("watchmode", True):
                 logger.info("Watchmode catalogue refresh disabled in Admin settings; skipping Watchmode and TMDB phases.")
 
@@ -400,6 +396,11 @@ def run_refresh(
                     if tmdb_client is not None:
                         tmdb_client.close()
                     movie_db.close()
+
+            if movie_refresh_success and pending_tmdb_countries:
+                completed_at = utc_now().isoformat().replace("+00:00", "Z")
+                database.set_metadata("last_movies_refresh_at", completed_at)
+                stats.movies_refreshed = True
 
             stats.status = "partial" if errors else "success"
             if errors:
