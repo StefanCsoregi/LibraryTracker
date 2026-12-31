@@ -115,7 +115,7 @@ class TMDBClient:
                     self._logged_first_request = True
                     logger.info(
                         "First TMDB request: GET %s (status=%s).",
-                        response.url,
+                        getattr(response, "url", f"{self.base_url}{path}"),
                         response.status_code,
                     )
                     try:
