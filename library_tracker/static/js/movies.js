@@ -1,20 +1,82 @@
 (() => {
   "use strict";
   const boot = window.MOVIE_BOOT || {};
+  const form = document.getElementById("filters-form");
   const searchInput = document.getElementById("show-search");
-  const countrySelect = document.getElementById("show-country");
-  const typeSelect = document.getElementById("show-type");
-  const availabilitySelect = document.getElementById("show-availability");
-  const actionSelect = document.getElementById("show-action");
   const list = document.getElementById("shows-list");
   const count = document.getElementById("shows-count");
   const pageLabel = document.getElementById("shows-page");
   const previous = document.getElementById("shows-prev");
   const next = document.getElementById("shows-next");
+  const panel = document.getElementById("filters-panel");
+  const backdrop = document.getElementById("drawer-backdrop");
+  const activeFilterCount = document.getElementById("active-filter-count");
+  const toast = document.getElementById("toast");
+  const ACTIONS = [
+    { action: "Like", icon: "👍", label: "Like" },
+    { action: "Dislike", icon: "👎", label: "Dislike" },
+    { action: "Neutral", icon: "😐", label: "Neutral" },
+    { action: "Save for later", icon: "🔖", label: "Save for later" },
+    { action: "Seen", icon: "👁", label: "Seen" }
+  ];
   let page = 1;
   let totalPages = 1;
+  let actionTypes = ACTIONS;
+  let filterOptionsLoaded = false;
+  let searchTimer = null;
 
-  let actionTypes = [];
+  function el(tag, className, text) {
+    const node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text !== undefined && text !== null) node.textContent = String(text);
+    return node;
+  }
+
+  function checkedValues(name) {
+    return Array.from(form.querySelectorAll('input[name="' + name + '"]:checked')).map(input => input.value);
+  }
+
+  function allValues(name) {
+    return Array.from(form.querySelectorAll('input[name="' + name + '"]')).map(input => input.value);
+  }
+
+  function addFilterGroup(containerId, name, options, providerMode = false) {
+    const container = document.getElementById(containerId);
+    container.replaceChildren();
+    if (!options.length) {
+      container.append(el("span", "results-meta", "No options indexed yet."));
+      return;
+    }
+    for (const option of options) {
+      const label = el("label", "check-item");
+      const input = document.createElement("input");
+      input.type = "checkbox";
+      input.name = name;
+      input.value = option.value;
+      input.checked = true;
+      const text = el("span", providerMode ? "provider-filter-label" : "", "");
+      if (providerMode && option.logo) {
+        const logo = document.createElement("img");
+        logo.src = option.logo;
+        logo.alt = "";
+        logo.loading = "lazy";
+        logo.className = "provider-filter-logo";
+        logo.onerror = () => logo.remove();
+        text.append(logo);
+      }
+      text.append(document.createTextNode(option.name || option.value));
+      label.append(input, text);
+      container.append(label);
+    }
+  }
+
+  function hydrateFilterOptions(options) {
+    if (filterOptionsLoaded) return;
+    addFilterGroup("filter-genres", "genres", options.genres || []);
+    addFilterGroup("filter-providers", "providers", options.providers || [], true);
+    addFilterGroup("filter-age-ratings", "age_ratings", options.age_ratings || []);
+    filterOptionsLoaded = true;
+  }
 
   function posterUrl(imageSet) {
     if (!imageSet || typeof imageSet !== "object") return "";
@@ -32,29 +94,94 @@
     return "";
   }
 
+  function getCountryProviders(show) {
+    const streaming = show.streaming_options || {};
+    const options = streaming[show.country || boot.defaultCountry] || [];
+    const seen = new Set();
+    return (Array.isArray(options) ? options : []).filter(option => {
+      const service = option && option.service;
+      if (!service) return false;
+      const key = String(service.id || service.name || "");
+      if (!key || seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    }).map(option => option.service);
+  }
+
+  function getAgeRating(show) {
+    const country = String(show.country || boot.defaultCountry || "").toUpperCase();
+    for (const item of (Array.isArray(show.age_ratings) ? show.age_ratings : [])) {
+      if (!item || String(item.country || "").toUpperCase() !== country) continue;
+      if (item.rating) return String(item.rating);
+      const releases = Array.isArray(item.releases) ? item.releases : [];
+      const certification = releases.find(release => release && release.certification);
+      if (certification) return String(certification.certification);
+    }
+    return "";
+  }
+
+  function tmdbUrl(show) {
+    if (show.tmdb_id) {
+      return "https://www.themoviedb.org/" + (show.show_type === "series" ? "tv/" : "movie/") + encodeURIComponent(show.tmdb_id);
+    }
+    return "https://www.themoviedb.org/search?query=" + encodeURIComponent(show.title || "");
+  }
+
   function renderShows(shows) {
     list.replaceChildren();
     if (!shows.length) {
-      const empty = document.createElement("p");
-      empty.className = "results-meta";
-      empty.textContent = "No movies or series found for these filters.";
+      const empty = el("div", "state-card");
+      empty.append(el("h2", null, "No movies or series match your filters"));
+      empty.append(el("p", null, "Try adjusting your search or filters."));
+      const reset = el("button", "btn btn-primary btn-sm", "Reset Filters");
+      reset.type = "button";
+      reset.addEventListener("click", resetFilters);
+      empty.append(reset);
       list.append(empty);
       return;
     }
+    const fragment = document.createDocumentFragment();
     for (const show of shows) {
-      const card = document.createElement("article");
-      card.className = "show-card";
+      const card = el("article", "show-card");
+      const cardLink = document.createElement("a");
+      cardLink.className = "show-card-link";
+      cardLink.href = tmdbUrl(show);
+      cardLink.target = "_blank";
+      cardLink.rel = "noopener noreferrer";
+      cardLink.setAttribute("aria-label", "View " + (show.title || "title") + " on TMDB");
+
+      const media = el("div", "show-card-media");
       const poster = document.createElement("img");
       poster.className = "show-poster";
       poster.alt = "";
       poster.loading = "lazy";
       poster.src = posterUrl(show.image_set) || "/static/img/placeholder.svg";
-      const body = document.createElement("div");
-      body.className = "show-card-body";
-      const title = document.createElement("h2");
-      title.textContent = show.title || "Untitled";
-      const meta = document.createElement("div");
-      meta.className = "results-meta";
+      media.append(poster);
+
+      const providers = el("div", "show-providers");
+      const providerRows = getCountryProviders(show);
+      if (providerRows.length) {
+        for (const provider of providerRows) {
+          if (provider.logo) {
+            const logo = document.createElement("img");
+            logo.src = provider.logo;
+            logo.alt = provider.name || "Streaming provider";
+            logo.title = provider.name || "";
+            logo.loading = "lazy";
+            logo.onerror = () => {
+              const fallback = el("span", "provider-name", provider.name || provider.id);
+              logo.replaceWith(fallback);
+            };
+            providers.append(logo);
+          } else {
+            providers.append(el("span", "provider-name", provider.name || provider.id));
+          }
+        }
+      }
+      if (providerRows.length) media.append(providers);
+
+      const body = el("div", "show-card-body");
+      const title = el("h2", "show-title", show.title || "Untitled");
       const year = show.show_type === "series"
         ? (show.first_air_year || show.release_year || "")
         : (show.release_year || "");
@@ -64,102 +191,139 @@
       const details = [
         show.show_type === "series" ? "Series" : "Movie",
         year ? String(year) + endYear : "",
-        Number.isFinite(runtime) && runtime > 0 ? (show.show_type === "series" ? runtime + " min/episode" : runtime + " min") : ""
+        Number.isFinite(runtime) && runtime > 0
+          ? (show.show_type === "series" ? runtime + " min/episode" : runtime + " min") : ""
       ].filter(Boolean);
-      meta.textContent = details.join(" · ");
-      const originalTitle = document.createElement("p");
-      originalTitle.className = "results-meta";
+      const meta = el("div", "results-meta", details.join(" · "));
+      const badges = el("div", "show-badges");
+      if (!show.is_available) badges.append(el("span", "show-status off", "Unavailable"));
+      const ageRating = getAgeRating(show);
+      if (ageRating) badges.append(el("span", "show-age-rating", ageRating));
+
+      const originalTitle = el("p", "results-meta");
       if (show.original_title && show.original_title !== show.title) {
         originalTitle.textContent = "Original title: " + show.original_title;
       }
-      const genres = document.createElement("p");
-      genres.className = "results-meta";
-      const genreNames = (Array.isArray(show.genres) ? show.genres : [])
+      const genres = el("div", "show-genres");
+      const genreNames = [...new Set((Array.isArray(show.genres) ? show.genres : [])
         .map(genre => typeof genre === "string" ? genre : genre && genre.name)
-        .filter(Boolean);
-      genres.textContent = genreNames.length ? "Genres: " + [...new Set(genreNames)].join(", ") : "";
-      const status = document.createElement("span");
-      status.className = "show-status" + (show.is_available ? "" : " off");
-      status.textContent = show.is_available ? "Available" : "Unavailable";
-      const services = document.createElement("p");
-      services.className = "results-meta";
-      const streaming = show.streaming_options || {};
-      const countryOptions = streaming[show.country] || Object.values(streaming).flat();
-      const names = [...new Set((Array.isArray(countryOptions) ? countryOptions : [])
-        .map(option => option && option.service && (option.service.name || option.service.id))
         .filter(Boolean))];
-      services.textContent = names.length ? "Watch on: " + names.join(", ") : "Streaming options unavailable.";
-      const added = document.createElement("p");
-      added.className = "results-meta";
-      if (show.added_at) {
-        const addedDate = new Date(show.added_at);
-        added.textContent = "Added to library: " + (Number.isNaN(addedDate.getTime())
-          ? show.added_at
-          : addedDate.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }));
-      } else {
-        added.textContent = "Added to library: date unavailable";
-      }
-      const overview = document.createElement("p");
-      overview.textContent = show.overview || "No description available.";
-      const actions = document.createElement("div");
-      actions.className = "show-actions";
-      const current = new Set((show.actions || []).map(x => x.action));
+      for (const genre of genreNames) genres.append(el("span", "show-genre", genre));
+
+      const overview = el("p", "show-overview", show.overview || "No description available.");
+      const actions = el("div", "show-actions");
+      const current = new Set((show.actions || []).map(item => item.action));
       for (const definition of actionTypes) {
-        const action = definition.action;
-        const button = document.createElement("button");
+        const button = el("button", "show-action" + (current.has(definition.action) ? " active" : ""));
         button.type = "button";
-        button.className = "show-action" + (current.has(action) ? " active" : "");
-        button.textContent = action;
         button.dataset.showId = show.show_id;
-        button.dataset.action = action;
-        button.setAttribute("aria-pressed", current.has(action) ? "true" : "false");
+        button.dataset.action = definition.action;
+        button.title = definition.label;
+        button.setAttribute("aria-label", definition.label);
+        button.setAttribute("aria-pressed", current.has(definition.action) ? "true" : "false");
+        button.append(el("span", "show-action-icon", definition.icon), el("span", "show-action-label", definition.label));
         actions.append(button);
       }
+
       body.append(title, meta);
+      if (badges.childNodes.length) body.append(badges);
       if (originalTitle.textContent) body.append(originalTitle);
-      body.append(status, added, services);
-      if (genres.textContent) body.append(genres);
+      if (genreNames.length) body.append(genres);
       body.append(overview, actions);
-      card.append(poster, body);
-      list.append(card);
+      card.append(cardLink, media, body);
+      fragment.append(card);
     }
+    list.append(fragment);
+  }
+
+  function buildParams() {
+    const params = new URLSearchParams();
+    if (searchInput.value.trim()) params.set("q", searchInput.value.trim());
+    const groups = ["types", "availability", "actions", "genres", "providers", "age_ratings"];
+    for (const name of groups) {
+      const selected = checkedValues(name);
+      if (selected.length) selected.forEach(value => params.append(name, value));
+      else params.set(name + "_explicit", "1");
+    }
+    params.set("page", String(page));
+    return params;
+  }
+
+  function updateActiveFilterCount() {
+    if (!activeFilterCount) return;
+    let active = searchInput.value.trim() ? 1 : 0;
+    const defaults = {
+      types: boot.defaultTypes || ["movie"],
+      availability: boot.defaultAvailability || ["available"],
+      actions: boot.defaultActions || ["No action"]
+    };
+    for (const [name, values] of Object.entries(defaults)) {
+      const selected = checkedValues(name).slice().sort().join("|");
+      if (selected !== values.slice().sort().join("|")) active += 1;
+    }
+    for (const name of ["genres", "providers", "age_ratings"]) {
+      if (checkedValues(name).length !== allValues(name).length) active += 1;
+    }
+    activeFilterCount.textContent = active ? "(" + active + ")" : "";
+  }
+
+  function resetFilters() {
+    searchInput.value = "";
+    const defaults = {
+      types: boot.defaultTypes || ["movie"],
+      availability: boot.defaultAvailability || ["available"],
+      actions: boot.defaultActions || ["No action"]
+    };
+    for (const [name, values] of Object.entries(defaults)) {
+      const selected = new Set(values);
+      form.querySelectorAll('input[name="' + name + '"]').forEach(input => { input.checked = selected.has(input.value); });
+    }
+    for (const name of ["genres", "providers", "age_ratings"]) {
+      form.querySelectorAll('input[name="' + name + '"]').forEach(input => { input.checked = true; });
+    }
+    page = 1;
+    loadShows();
+  }
+
+  function openDrawer() {
+    panel.classList.add("open");
+    backdrop.classList.add("open");
+    document.body.style.overflow = "hidden";
+  }
+
+  function closeDrawer() {
+    panel.classList.remove("open");
+    backdrop.classList.remove("open");
+    document.body.style.overflow = "";
+  }
+
+  function showToast(message, isError = false) {
+    toast.textContent = message;
+    toast.classList.toggle("error", Boolean(isError));
+    toast.classList.add("visible");
+    window.setTimeout(() => toast.classList.remove("visible"), 2500);
   }
 
   async function loadShows() {
+    updateActiveFilterCount();
+    const params = buildParams();
+    window.history.replaceState(null, "", window.location.pathname + "?" + params.toString());
     count.textContent = "Loading...";
-    const params = new URLSearchParams({
-      country: countrySelect.value,
-      q: searchInput.value.trim(),
-      type: typeSelect.value,
-      availability: availabilitySelect.value,
-      action: actionSelect.value,
-      page: String(page)
-    });
     try {
       const response = await fetch("/api/shows?" + params.toString(), { headers: { Accept: "application/json" } });
+      if (response.status === 401) {
+        window.location.href = "/login";
+        return;
+      }
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || "Unable to load streaming library.");
-      actionTypes = data.action_types || [];
-      const selectedAction = actionSelect.value;
-      actionSelect.replaceChildren();
-      const allOption = document.createElement("option");
-      allOption.value = "";
-      allOption.textContent = "All actions";
-      actionSelect.append(allOption);
-      const noneOption = document.createElement("option");
-      noneOption.value = "none";
-      noneOption.textContent = "No action";
-      actionSelect.append(noneOption);
-      for (const definition of actionTypes) {
-        const option = document.createElement("option");
-        option.value = definition.action;
-        option.textContent = definition.action + (definition.scope === "global" ? " · global" : " · personal");
-        actionSelect.append(option);
-      }
-      actionSelect.value = selectedAction;
+      actionTypes = ACTIONS;
+      hydrateFilterOptions(data.filter_options || {});
       renderShows(data.shows || []);
       totalPages = Math.max(1, Math.ceil((data.total || 0) / (data.page_size || boot.pageSize || 30)));
-      count.textContent = (data.total || 0) + " movies and series";
+      const start = data.total ? (page - 1) * (data.page_size || boot.pageSize || 30) + 1 : 0;
+      const end = Math.min(data.total || 0, page * (data.page_size || boot.pageSize || 30));
+      count.textContent = data.total ? start + "–" + end + " of " + Number(data.total).toLocaleString() : "0 movies and series";
       pageLabel.textContent = "Page " + page + " of " + totalPages;
       previous.disabled = page <= 1;
       next.disabled = page >= totalPages;
@@ -182,29 +346,39 @@
     try {
       const response = await fetch("/api/shows/" + encodeURIComponent(showId) + "/actions", {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "X-CSRF-Token": boot.csrfToken
-        },
+        headers: { "Content-Type": "application/json", "X-CSRF-Token": boot.csrfToken },
         body: JSON.stringify({ action, active })
       });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || "Unable to update action.");
       button.classList.toggle("active", active);
       button.setAttribute("aria-pressed", active ? "true" : "false");
-      if (actionSelect.value) loadShows();
+      if (checkedValues("actions").length) loadShows();
     } catch (error) {
-      window.alert(error.message || "Unable to update action.");
+      showToast(error.message || "Unable to update action.", true);
     } finally {
       button.disabled = false;
     }
   });
 
-  document.getElementById("show-search-btn").addEventListener("click", () => { page = 1; loadShows(); });
-  searchInput.addEventListener("keydown", event => {
-    if (event.key === "Enter") { event.preventDefault(); page = 1; loadShows(); }
+  form.addEventListener("submit", event => {
+    event.preventDefault();
+    page = 1;
+    loadShows();
   });
-  [countrySelect, typeSelect, availabilitySelect, actionSelect].forEach(el => el.addEventListener("change", () => { page = 1; loadShows(); }));
+  form.addEventListener("change", () => { page = 1; loadShows(); });
+  searchInput.addEventListener("input", () => {
+    window.clearTimeout(searchTimer);
+    searchTimer = window.setTimeout(() => { page = 1; loadShows(); }, 260);
+  });
+  document.getElementById("reset-filters-btn").addEventListener("click", resetFilters);
+  document.getElementById("open-filters-btn").addEventListener("click", openDrawer);
+  document.getElementById("filters-close").addEventListener("click", closeDrawer);
+  document.getElementById("apply-close-btn").addEventListener("click", closeDrawer);
+  backdrop.addEventListener("click", closeDrawer);
+  document.addEventListener("keydown", event => {
+    if (event.key === "Escape" && panel.classList.contains("open")) closeDrawer();
+  });
   previous.addEventListener("click", () => { if (page > 1) { page -= 1; loadShows(); } });
   next.addEventListener("click", () => { if (page < totalPages) { page += 1; loadShows(); } });
   loadShows();
