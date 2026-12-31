@@ -488,15 +488,18 @@ def create_app(
         movies_enabled = payload.get("movies")
         games_enabled = payload.get("games")
         watchmode_enabled = payload.get("watchmode")
+        tmdb_details_enabled = payload.get("tmdb_details")
         if (
             not isinstance(movies_enabled, bool)
             or not isinstance(games_enabled, bool)
             or not isinstance(watchmode_enabled, bool)
+            or not isinstance(tmdb_details_enabled, bool)
         ):
-            return jsonify({"error": "Movies, games, and Watchmode must be boolean values."}), 400
+            return jsonify({"error": "Movies, games, Watchmode, and TMDB details must be boolean values."}), 400
         db = get_db()
         db.set_refresh_settings(
-            movies=movies_enabled, games=games_enabled, watchmode=watchmode_enabled
+            movies=movies_enabled, games=games_enabled, watchmode=watchmode_enabled,
+            tmdb_details=tmdb_details_enabled,
         )
         return jsonify({"settings": db.get_refresh_settings()})
 
