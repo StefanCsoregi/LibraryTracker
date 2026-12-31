@@ -398,7 +398,15 @@ class TestWebApp(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         payload = response.get_json()
         self.assertEqual([item["show_id"] for item in payload["shows"]], ["watchmode:movie-1"])
-        self.assertEqual(payload["shows"][0]["age_ratings"][0]["releases"][0]["certification"], "AP-12")
+        show = payload["shows"][0]
+        self.assertEqual(show["age_ratings"][0]["releases"][0]["certification"], "AP-12")
+        self.assertEqual(show["genres"][0]["name"], "Drama")
+        self.assertEqual(show["image_set"]["verticalPoster"], "https://image.test/poster.jpg")
+        self.assertEqual(show["streaming_options"]["ro"][0]["service"]["name"], "Netflix")
+        self.assertIn("overview", show)
+        self.assertIn("runtime", show)
+        for unused_field in ("spoken_languages", "episode_runtime", "posters", "videos", "seasons", "tmdb_provider_categories"):
+            self.assertNotIn(unused_field, show)
         self.assertEqual(payload["filter_options"]["providers"][0]["logo"], "https://image.test/netflix.png")
         self.assertEqual([item["action"] for item in payload["action_types"]],
                          ["Like", "Private like", "Dislike", "Neutral", "Save for later", "Seen"])
