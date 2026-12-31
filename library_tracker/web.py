@@ -559,7 +559,7 @@ def create_app(
 
         search_text = request.args.get("search", "").strip()
         command = [
-            "/usr/bin/journalctl", "-u", service, "--no-pager",
+            "/usr/bin/journalctl", "-u", service, "--no-pager", "--reverse",
             "-o", "short-iso", "-n", "5000",
         ]
         try:
@@ -578,7 +578,9 @@ def create_app(
         if search_text:
             needle = search_text.casefold()
             log_lines = [line for line in log_lines if needle in line.casefold()]
-        selected = log_lines[-requested_lines:]
+        # journalctl --reverse returns newest entries first; preserve that
+        # order after filtering and apply the requested limit from the top.
+        selected = log_lines[:requested_lines]
         return jsonify({
             "service": service,
             "requested_lines": requested_lines,
