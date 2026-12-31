@@ -277,13 +277,15 @@ def create_app(
         with refresh_state_lock:
             if refresh_state["in_progress"]:
                 return True
+        # The refresh lock is the cross-process source of truth. A database
+        # row can remain in "running" state if the process is killed before its
+        # finally block runs; treating that historical row as live leaves the
+        # header spinner stuck after the refresh process has exited.
         try:
-            if is_refresh_running(app_config):
-                return True
+            return is_refresh_running(app_config)
         except OSError:
-            pass
-        db = get_db()
-        return db.is_refresh_in_progress()
+            app.logger.exception("Could not determine refresh lock state.")
+            return False
 
     @app.teardown_appcontext
     def close_db(_exc: BaseException | None) -> None:
