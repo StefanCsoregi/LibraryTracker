@@ -377,6 +377,7 @@ class TestWebApp(unittest.TestCase):
         self.assertIn(b'id="refresh-movies-toggle" checked', page.data)
         self.assertIn(b'id="refresh-games-toggle" checked', page.data)
         self.assertIn(b'id="refresh-watchmode-toggle" checked', page.data)
+        self.assertIn(b'id="refresh-tmdb-details-toggle" checked', page.data)
         self.assertIn(b'id="stop-refresh-button"', page.data)
         self.assertIn(b'<option value="library-tracker-web" selected>library-tracker-web (manual refreshes)</option>', page.data)
         self.assertIn(b'<option value="library-tracker">library-tracker (scheduled refreshes)</option>', page.data)
@@ -386,19 +387,19 @@ class TestWebApp(unittest.TestCase):
 
         response = self.client.post(
             "/api/admin/refresh-settings",
-            json={"movies": False, "games": True, "watchmode": False},
+            json={"movies": False, "games": True, "watchmode": False, "tmdb_details": False},
             headers={"X-CSRF-Token": csrf},
         )
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.get_json(), {"settings": {"movies": False, "games": True, "watchmode": False}})
+        self.assertEqual(response.get_json(), {"settings": {"movies": False, "games": True, "watchmode": False, "tmdb_details": False}})
         with GameDatabase(self.db_path) as db:
-            self.assertEqual(db.get_refresh_settings(), {"movies": False, "games": True, "watchmode": False})
+            self.assertEqual(db.get_refresh_settings(), {"movies": False, "games": True, "watchmode": False, "tmdb_details": False})
 
         self.client.post("/logout", data={"csrf_token": csrf})
         reader_csrf = self._login("reader", "reader-test-password")
         denied = self.client.post(
             "/api/admin/refresh-settings",
-            json={"movies": True, "games": False, "watchmode": True},
+            json={"movies": True, "games": False, "watchmode": True, "tmdb_details": True},
             headers={"X-CSRF-Token": reader_csrf},
         )
         self.assertEqual(denied.status_code, 403)

@@ -886,15 +886,20 @@ class GameDatabase:
             "movies": self.get_metadata("refresh_movies_enabled") != "0",
             "games": self.get_metadata("refresh_games_enabled") != "0",
             "watchmode": self.get_metadata("refresh_watchmode_enabled") != "0",
+            "tmdb_details": self.get_metadata("refresh_tmdb_details_enabled") != "0",
         }
 
-    def set_refresh_settings(self, *, movies: bool, games: bool, watchmode: bool = True) -> None:
+    def set_refresh_settings(
+        self, *, movies: bool, games: bool, watchmode: bool = True,
+        tmdb_details: bool = True,
+    ) -> None:
         now_iso = format_utc_iso(utc_now())
         assert now_iso is not None
         with self._conn:
             self._set_metadata_conn("refresh_movies_enabled", "1" if movies else "0", now_iso)
             self._set_metadata_conn("refresh_games_enabled", "1" if games else "0", now_iso)
             self._set_metadata_conn("refresh_watchmode_enabled", "1" if watchmode else "0", now_iso)
+            self._set_metadata_conn("refresh_tmdb_details_enabled", "1" if tmdb_details else "0", now_iso)
 
     def get_last_movies_refresh_at(self) -> str | None:
         return self.get_metadata("last_movies_refresh_at")

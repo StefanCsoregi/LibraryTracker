@@ -85,6 +85,21 @@ class TestRefreshService(unittest.TestCase):
         self.assertEqual(tmdb.calls[1]["tmdb_id"], 202)
         self.assertIn("tmdbProviderAvailabilityCheckedAt", shows[1])
 
+    def test_tmdb_can_skip_detailed_metadata_while_refreshing_providers(self) -> None:
+        tmdb = _FakeTmdbClient()
+        shows = [
+            {"id": "watchmode:new", "title": "New title", "showType": "movie"},
+            {"id": "watchmode:existing", "title": "Existing title", "showType": "series"},
+        ]
+
+        errors = _enrich_country_shows_with_tmdb(
+            tmdb, _FakeMovieDatabase(), "ro", shows, include_details=False
+        )
+
+        self.assertEqual(errors, [])
+        self.assertEqual([call["include_metadata"] for call in tmdb.calls], [False, False])
+        self.assertEqual([call["include_providers"] for call in tmdb.calls], [True, True])
+
     def test_tmdb_stops_new_metadata_requests_after_ten_consecutive_errors(self) -> None:
         class _ErrorDatabase:
             def __init__(self):

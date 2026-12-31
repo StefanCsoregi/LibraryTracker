@@ -60,9 +60,10 @@ watchmode:
   max_retries: 3
   retry_backoff_seconds: 2.0
 tmdb:
-  # Optional TMDB enrichment. Create an OCI Vault secret containing your TMDB API Read Access Token.
-  # Set enabled to true and configure access_token_secret_ocid (or the environment variable below).
-  enabled: false
+  # TMDB provider availability is refreshed whenever Movies refresh is enabled.
+  # Enable TMDB integration. Detailed metadata retrieval is additionally controlled by
+  # the "Get detailed movie information from TMDB" checkbox in Admin.
+  enabled: true
   access_token_secret_ocid: null
   base_url: "https://api.themoviedb.org/3"
   language: "en-US"
