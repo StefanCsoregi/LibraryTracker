@@ -144,7 +144,7 @@ class TestClientPaginationAndRetries(unittest.TestCase):
 
     @patch("library_tracker.client.time.sleep")
     def test_retries_on_http_429(self, mock_sleep: MagicMock) -> None:
-        cfg = StoreApiConfig(max_retries=2, retry_backoff_seconds=0.5, request_delay_seconds=0)
+        cfg = replace(load_config(Path(__file__).resolve().parent.parent / "config.yaml").api, max_retries=2, retry_backoff_seconds=0.5, request_delay_seconds=0)
         session = MagicMock()
 
         resp_429 = MagicMock(status_code=429, headers={"Retry-After": "1"})
