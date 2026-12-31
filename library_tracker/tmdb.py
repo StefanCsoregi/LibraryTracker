@@ -13,7 +13,6 @@ import requests
 
 logger = logging.getLogger(__name__)
 
-DEFAULT_TMDB_BASE_URL = "https://api.themoviedb.org/3"
 TMDB_IMAGE_BASE_URL = "https://image.tmdb.org/t/p"
 
 
@@ -75,12 +74,13 @@ class TMDBClient:
         self,
         access_token: str,
         *,
-        base_url: str = DEFAULT_TMDB_BASE_URL,
-        language: str = "en-US",
-        timeout: int = 30,
-        max_retries: int = 3,
-        retry_backoff: float = 1.0,
-        request_delay: float = 0.1,
+        base_url: str,
+        language: str,
+        timeout: int,
+        max_retries: int,
+        retry_backoff: float,
+        request_delay: float,
+        user_agent: str,
         session: requests.Session | None = None,
     ) -> None:
         if not access_token.strip():
@@ -95,7 +95,7 @@ class TMDBClient:
         self.session.headers.update({
             "Authorization": f"Bearer {access_token.strip()}",
             "Accept": "application/json",
-            "User-Agent": "LibraryTracker/1.0 (+https://github.com/StefanCsoregi/LibraryTracker)",
+            "User-Agent": user_agent,
         })
 
     def close(self) -> None:

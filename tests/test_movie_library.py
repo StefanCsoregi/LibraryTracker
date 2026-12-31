@@ -8,7 +8,6 @@ from pathlib import Path
 from library_tracker.movie_library import (
     MovieApiError,
     MovieDatabase,
-    WATCHMODE_PAGE_SIZE,
     WatchmodeClient,
 )
 
@@ -80,7 +79,7 @@ class TestWatchmodeClient(unittest.TestCase):
                 "page": 1, "total_results": 2, "total_pages": 1,
             }),
         ])
-        client = WatchmodeClient("test-key", session=session, request_delay=0)
+        client = WatchmodeClient("test-key", base_url="https://api.watchmode.com/v1", timeout=30, max_retries=0, retry_backoff=0, request_delay=0, page_size=250, user_agent="LibraryTracker/test", provider_aliases={"netflix": ["netflix"], "prime": ["prime", "amazonprime", "amazonprimevideo", "primevideo"], "hbo": ["hbo", "hbomax", "max"], "disney": ["disney", "disneyplus"], "rakutentv": ["rakutentv"]}, session=session)
         shows = client.fetch_country_shows(
             "ro", ["netflix", "prime", "hbo", "disney", "rakutentv"]
         )
@@ -99,7 +98,7 @@ class TestWatchmodeClient(unittest.TestCase):
         self.assertEqual(session.calls[0][1], {"regions": "RO"})
         list_params = session.calls[1][1]
         self.assertEqual(list_params["regions"], "RO")
-        self.assertEqual(list_params["limit"], WATCHMODE_PAGE_SIZE)
+        self.assertEqual(list_params["limit"], 250)
         self.assertEqual(list_params["limit"], 250)
         self.assertEqual(list_params["source_ids"], "1,2,3,4,5")
         self.assertEqual(list_params["types"], "movie,tv_series,tv_miniseries,tv_movie,short_film")
@@ -108,7 +107,7 @@ class TestWatchmodeClient(unittest.TestCase):
 
     def test_missing_provider_matches_fail_before_catalogue_is_reconciled(self):
         session = _Session([_Response([{"id": 1, "name": "Netflix", "regions": ["RO"]}])])
-        client = WatchmodeClient("test-key", session=session, request_delay=0)
+        client = WatchmodeClient("test-key", base_url="https://api.watchmode.com/v1", timeout=30, max_retries=0, retry_backoff=0, request_delay=0, page_size=250, user_agent="LibraryTracker/test", provider_aliases={"netflix": ["netflix"], "prime": ["prime", "amazonprime", "amazonprimevideo", "primevideo"], "hbo": ["hbo", "hbomax", "max"], "disney": ["disney", "disneyplus"], "rakutentv": ["rakutentv"]}, session=session)
         with self.assertRaises(MovieApiError):
             client.fetch_country_shows("ro", ["unavailable-provider"])
 
@@ -117,7 +116,7 @@ class TestWatchmodeClient(unittest.TestCase):
             _Response([{"id": 1, "name": "Netflix", "regions": ["RO"]}]),
             _Response({"titles": [{"id": 101}], "page": 1}),
         ])
-        client = WatchmodeClient("test-key", session=session, request_delay=0)
+        client = WatchmodeClient("test-key", base_url="https://api.watchmode.com/v1", timeout=30, max_retries=0, retry_backoff=0, request_delay=0, page_size=250, user_agent="LibraryTracker/test", provider_aliases={"netflix": ["netflix"], "prime": ["prime", "amazonprime", "amazonprimevideo", "primevideo"], "hbo": ["hbo", "hbomax", "max"], "disney": ["disney", "disneyplus"], "rakutentv": ["rakutentv"]}, session=session)
         with self.assertRaises(MovieApiError):
             client.fetch_country_shows("ro", ["netflix"])
 
@@ -126,7 +125,7 @@ class TestWatchmodeClient(unittest.TestCase):
             _Response([{"id": 1, "name": "Netflix", "regions": ["RO"]}]),
             _Response({"titles": [], "page": 1, "total_results": 0, "total_pages": 0}),
         ])
-        client = WatchmodeClient("test-key", session=session, request_delay=0)
+        client = WatchmodeClient("test-key", base_url="https://api.watchmode.com/v1", timeout=30, max_retries=0, retry_backoff=0, request_delay=0, page_size=250, user_agent="LibraryTracker/test", provider_aliases={"netflix": ["netflix"], "prime": ["prime", "amazonprime", "amazonprimevideo", "primevideo"], "hbo": ["hbo", "hbomax", "max"], "disney": ["disney", "disneyplus"], "rakutentv": ["rakutentv"]}, session=session)
         self.assertEqual(client.fetch_country_shows("ro", ["netflix"]), [])
 
 

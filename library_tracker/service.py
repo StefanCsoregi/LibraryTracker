@@ -236,6 +236,9 @@ def run_refresh(
                             max_retries=movie_cfg.max_retries,
                             retry_backoff=movie_cfg.retry_backoff_seconds,
                             request_delay=movie_cfg.request_delay_seconds,
+                            page_size=movie_cfg.page_size,
+                            user_agent=app_config.api.user_agent,
+                            provider_aliases=movie_cfg.provider_aliases,
                         )
                         for country in movie_cfg.countries:
                             try:
@@ -418,6 +421,7 @@ def run_refresh(
                         max_retries=tmdb_cfg.max_retries,
                         retry_backoff=tmdb_cfg.retry_backoff_seconds,
                         request_delay=tmdb_cfg.request_delay_seconds,
+                        user_agent=app_config.api.user_agent,
                     )
                     for country, country_shows in pending_tmdb_countries:
                         _check_refresh_cancelled(database)

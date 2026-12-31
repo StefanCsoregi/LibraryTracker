@@ -31,6 +31,7 @@ api:
   price_lang: "en"
   # Max NSUIDs sent per pricing request (1-50)
   price_batch_size: 50
+  user_agent: "LibraryTracker/1.0 (+https://github.com/StefanCsoregi/LibraryTracker)"
 
   # Polite HTTP settings for Oracle Cloud background execution
   request_timeout_seconds: 30
@@ -46,6 +47,14 @@ watchmode:
   base_url: "https://api.watchmode.com/v1"
   countries: ["ro"]
   providers: ["netflix", "prime", "hbo", "disney", "rakutentv"]
+  provider_aliases:
+    netflix: ["netflix"]
+    prime: ["prime", "amazonprime", "amazonprimevideo", "primevideo"]
+    hbo: ["hbo", "hbomax", "max"]
+    disney: ["disney", "disneyplus"]
+    rakutentv: ["rakutentv"]
+  # Maximum page size used for Watchmode catalogue pagination (API maximum: 250).
+  page_size: 250
   request_timeout_seconds: 30
   request_delay_seconds: 0.2
   max_retries: 3

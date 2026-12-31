@@ -17,19 +17,6 @@ import requests
 
 logger = logging.getLogger(__name__)
 
-DEFAULT_BASE_URL = "https://api.watchmode.com/v1"
-DEFAULT_COUNTRIES = ("ro",)
-DEFAULT_PROVIDERS = ("netflix", "prime", "hbo", "disney", "rakutentv")
-WATCHMODE_PAGE_SIZE = 250
-
-_PROVIDER_ALIASES = {
-    "netflix": {"netflix"},
-    "prime": {"prime", "amazonprime", "amazonprimevideo", "primevideo"},
-    "hbo": {"hbo", "hbomax", "max"},
-    "disney": {"disney", "disneyplus"},
-    "rakutentv": {"rakutentv"},
-}
-
 
 class MovieApiError(RuntimeError):
     """Raised when a Watchmode request or pagination is incomplete."""
@@ -79,11 +66,14 @@ class WatchmodeClient:
         self,
         api_key: str,
         *,
-        base_url: str = DEFAULT_BASE_URL,
-        timeout: int = 30,
-        max_retries: int = 3,
-        retry_backoff: float = 2.0,
-        request_delay: float = 0.2,
+        base_url: str,
+        timeout: int,
+        max_retries: int,
+        retry_backoff: float,
+        request_delay: float,
+        page_size: int,
+        user_agent: str,
+        provider_aliases: dict[str, Iterable[str]],
         session: requests.Session | None = None,
     ) -> None:
         if not api_key.strip():
@@ -93,11 +83,18 @@ class WatchmodeClient:
         self.max_retries = max_retries
         self.retry_backoff = retry_backoff
         self.request_delay = request_delay
+        self.page_size = page_size
+        self.provider_aliases = {
+            _normalize_provider_name(provider): {
+                _normalize_provider_name(alias) for alias in aliases
+            }
+            for provider, aliases in provider_aliases.items()
+        }
         self.session = session or requests.Session()
         self.session.headers.update({
             "X-API-Key": api_key.strip(),
             "Accept": "application/json",
-            "User-Agent": "LibraryTracker/1.0 (+https://github.com/StefanCsoregi/LibraryTracker)",
+            "User-Agent": user_agent,
         })
 
     def close(self) -> None:
@@ -154,7 +151,7 @@ class WatchmodeClient:
             source_name = _normalize_provider_name(str(source.get("name") or ""))
             for provider in requested:
                 normalized = _normalize_provider_name(provider)
-                aliases = _PROVIDER_ALIASES.get(normalized, {normalized})
+                aliases = self.provider_aliases.get(normalized, {normalized})
                 if source_name in aliases:
                     matches[provider].append(int(source["id"]))
 
@@ -181,7 +178,7 @@ class WatchmodeClient:
         total_pages: int | None = None
         logger.info(
             "Watchmode pagination started for %s: %d streaming source(s), page size %d.",
-            country.upper(), len(source_ids), WATCHMODE_PAGE_SIZE,
+            country.upper(), len(source_ids), self.page_size,
         )
         while total_pages is None or page <= total_pages:
             if cancel_check is not None:
@@ -197,7 +194,7 @@ class WatchmodeClient:
                 "types": "movie,tv_series,tv_miniseries,tv_movie,short_film",
                 "source_ids": ",".join(str(item) for item in source_ids),
                 "page": page,
-                "limit": WATCHMODE_PAGE_SIZE,
+                "limit": self.page_size,
             })
             if not isinstance(payload, dict) or not isinstance(payload.get("titles"), list):
                 raise MovieApiError("Watchmode /list-titles response is missing the titles array.")

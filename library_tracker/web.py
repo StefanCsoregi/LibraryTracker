@@ -673,6 +673,9 @@ def create_app(
                 max_retries=movie_cfg.max_retries,
                 retry_backoff=movie_cfg.retry_backoff_seconds,
                 request_delay=movie_cfg.request_delay_seconds,
+                page_size=movie_cfg.page_size,
+                user_agent=app_config.api.user_agent,
+                provider_aliases=movie_cfg.provider_aliases,
             )
             result = client._get_json(path, params)
             return jsonify({"endpoint": path, "params": params, "result": result})

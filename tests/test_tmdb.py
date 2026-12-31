@@ -74,7 +74,7 @@ class TestTMDBClient(unittest.TestCase):
             }
         }
         session = _Session([_Response(details), _Response(providers)])
-        client = TMDBClient("test-token", session=session, request_delay=0)
+        client = TMDBClient("test-token", base_url="https://api.themoviedb.org/3", language="en-US", timeout=30, max_retries=0, retry_backoff=0, request_delay=0, user_agent="LibraryTracker/test", session=session)
         result = client.enrich_show(
             {"showType": "movie", "title": "Example Movie", "tmdbId": 101, "imdbId": "tt0000101"},
             country="ro",
@@ -129,7 +129,7 @@ class TestTMDBClient(unittest.TestCase):
         }
         providers = {"results": {"RO": {"flatrate": [], "free": [], "ads": [], "rent": [], "buy": []}}}
         session = _Session([_Response(found), _Response(details), _Response(providers)])
-        client = TMDBClient("test-token", session=session, request_delay=0)
+        client = TMDBClient("test-token", base_url="https://api.themoviedb.org/3", language="en-US", timeout=30, max_retries=0, retry_backoff=0, request_delay=0, user_agent="LibraryTracker/test", session=session)
         result = client.enrich_show(
             {"showType": "series", "title": "Example Series", "imdbId": "tt0000202"},
             country="RO",
@@ -157,7 +157,7 @@ class TestTMDBClient(unittest.TestCase):
             }
         }
         session = _Session([_Response(providers)])
-        client = TMDBClient("test-token", session=session, request_delay=0)
+        client = TMDBClient("test-token", base_url="https://api.themoviedb.org/3", language="en-US", timeout=30, max_retries=0, retry_backoff=0, request_delay=0, user_agent="LibraryTracker/test", session=session)
         result = client.enrich_show(
             {"showType": "movie", "title": "Existing Movie", "tmdbId": 101},
             country="RO",
@@ -174,7 +174,7 @@ class TestTMDBClient(unittest.TestCase):
 
     def test_missing_tmdb_match_is_marked_checked_without_clearing_existing_providers(self):
         session = _Session([_Response({"movie_results": [], "tv_results": []})])
-        client = TMDBClient("test-token", session=session, request_delay=0)
+        client = TMDBClient("test-token", base_url="https://api.themoviedb.org/3", language="en-US", timeout=30, max_retries=0, retry_backoff=0, request_delay=0, user_agent="LibraryTracker/test", session=session)
         result = client.enrich_show(
             {"showType": "movie", "title": "Unknown", "imdbId": "tt9999999"},
             country="RO",
