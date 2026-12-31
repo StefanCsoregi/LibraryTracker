@@ -34,6 +34,9 @@ class _FakeClient:
 
 
 class _FakeMovieDatabase:
+    def __init__(self):
+        self.persisted_batches = []
+
     def get_tmdb_identifiers(self, show_ids):
         return {
             "watchmode:existing": {
@@ -42,6 +45,10 @@ class _FakeMovieDatabase:
                 "tmdb_metadata_checked_at": "2026-12-01T00:00:00Z",
             }
         }
+
+    def update_tmdb_enrichment(self, shows):
+        self.persisted_batches.append([show["id"] for show in shows])
+        return len(shows)
 
 
 class _FakeTmdbClient:
@@ -69,8 +76,9 @@ class TestRefreshService(unittest.TestCase):
             {"id": "watchmode:existing", "title": "Existing title", "showType": "series"},
         ]
 
+        movie_db = _FakeMovieDatabase()
         errors = _enrich_country_shows_with_tmdb(
-            tmdb, _FakeMovieDatabase(), "ro", shows
+            tmdb, movie_db, "ro", shows
         )
 
         self.assertEqual(errors, [])
@@ -84,6 +92,10 @@ class TestRefreshService(unittest.TestCase):
         )
         self.assertEqual(tmdb.calls[1]["tmdb_id"], 202)
         self.assertIn("tmdbProviderAvailabilityCheckedAt", shows[1])
+        self.assertEqual(
+            movie_db.persisted_batches,
+            [["watchmode:new"], ["watchmode:existing"]],
+        )
 
     def test_tmdb_can_skip_detailed_metadata_while_refreshing_providers(self) -> None:
         tmdb = _FakeTmdbClient()
@@ -92,13 +104,18 @@ class TestRefreshService(unittest.TestCase):
             {"id": "watchmode:existing", "title": "Existing title", "showType": "series"},
         ]
 
+        movie_db = _FakeMovieDatabase()
         errors = _enrich_country_shows_with_tmdb(
-            tmdb, _FakeMovieDatabase(), "ro", shows, include_details=False
+            tmdb, movie_db, "ro", shows, include_details=False
         )
 
         self.assertEqual(errors, [])
         self.assertEqual([call["include_metadata"] for call in tmdb.calls], [False, False])
         self.assertEqual([call["include_providers"] for call in tmdb.calls], [True, True])
+        self.assertEqual(
+            movie_db.persisted_batches,
+            [["watchmode:new"], ["watchmode:existing"]],
+        )
 
     def test_tmdb_stops_new_metadata_requests_after_ten_consecutive_errors(self) -> None:
         class _ErrorDatabase:
