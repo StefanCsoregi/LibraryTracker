@@ -53,102 +53,137 @@ class RefreshTimeEntry:
 
 @dataclass(frozen=True)
 class ScheduleConfig:
-    timezone: str
-    refresh_times: list[RefreshTimeEntry]
-    run_on_startup_if_empty: bool
+    """Recurring daily schedule settings."""
+
+    timezone: str = "Europe/Bucharest"
+    refresh_times: list[RefreshTimeEntry] = field(
+        default_factory=lambda: [
+            RefreshTimeEntry(name="Refresh 1", hour=4, minute=0),
+            RefreshTimeEntry(name="Refresh 2", hour=16, minute=0),
+        ]
+    )
+    run_on_startup_if_empty: bool = True
 
     @property
     def zoneinfo(self) -> ZoneInfo:
         return ZoneInfo(self.timezone)
 
+
 @dataclass(frozen=True)
 class StoreApiConfig:
-    search_url: str
-    search_query: str
-    search_filter_query: str
-    page_size: int
-    price_url: str
-    price_country: str
-    price_lang: str
-    price_batch_size: int
-    request_timeout_seconds: int
-    request_delay_seconds: float
-    max_retries: int
-    retry_backoff_seconds: float
-    user_agent: str
+    """Store catalog and pricing API settings."""
+
+    search_url: str = "https://searching.nintendo-europe.com/en/select"
+    search_query: str = "*"
+    search_filter_query: str = "type:GAME OR type:DLC"
+    page_size: int = 200
+    price_url: str = "https://api.ec.nintendo.com/v1/price"
+    price_country: str = "DE"
+    price_lang: str = "en"
+    price_batch_size: int = 50
+    request_timeout_seconds: int = 30
+    request_delay_seconds: float = 0.2
+    max_retries: int = 3
+    retry_backoff_seconds: float = 2.0
+    user_agent: str = "LibraryTracker/1.0 (+https://github.com/StefanCsoregi/LibraryTracker)"
+
 
 @dataclass(frozen=True)
 class MovieApiConfig:
-    enabled: bool
-    api_key_secret_ocid: str | None
-    base_url: str
-    countries: tuple[str, ...]
-    providers: tuple[str, ...]
-    page_size: int
-    request_timeout_seconds: int
-    request_delay_seconds: float
-    max_retries: int
-    retry_backoff_seconds: float
+    """Watchmode API and streaming-provider settings."""
+
+    enabled: bool = False
+    api_key_secret_ocid: str | None = None
+    base_url: str = "https://api.watchmode.com/v1"
+    countries: tuple[str, ...] = ("ro",)
+    providers: tuple[str, ...] = ("netflix", "prime", "hbo", "disney", "rakutentv")
+    request_timeout_seconds: int = 30
+    request_delay_seconds: float = 0.2
+    max_retries: int = 3
+    retry_backoff_seconds: float = 2.0
 
     @property
     def catalogs(self) -> tuple[str, ...]:
+        """Legacy alias retained for integrations that read the former setting."""
         return self.providers
+
 
 @dataclass(frozen=True)
 class TmdbApiConfig:
-    enabled: bool
-    access_token_secret_ocid: str | None
-    base_url: str
-    language: str
-    request_timeout_seconds: int
-    request_delay_seconds: float
-    max_retries: int
-    retry_backoff_seconds: float
+    """TMDB metadata and streaming-provider enrichment settings."""
+
+    enabled: bool = False
+    access_token_secret_ocid: str | None = None
+    base_url: str = "https://api.themoviedb.org/3"
+    language: str = "en-US"
+    request_timeout_seconds: int = 30
+    request_delay_seconds: float = 0.1
+    max_retries: int = 3
+    retry_backoff_seconds: float = 1.0
+
 
 @dataclass(frozen=True)
 class DatabaseConfig:
-    path: Path
+    """SQLite database configuration."""
+
+    path: Path = Path("data/library_tracker.db")
+
 
 @dataclass(frozen=True)
 class LoggingConfig:
-    level: str
-    file: Path | None
+    """Logging configuration."""
+
+    level: str = "INFO"
+    file: Path | None = None
+
 
 @dataclass(frozen=True)
 class WebUserConfig:
+    """A user allowed to sign in to the web application."""
+
     username: str
     password: str
     is_admin: bool = False
     areas: tuple[str, ...] = ()
 
+
 @dataclass(frozen=True)
 class WebAuthConfig:
-    users_secret_ocid: str | None
+    """OCI Vault reference and optional injected users for tests."""
+
+    users_secret_ocid: str | None = None
     users: tuple[WebUserConfig, ...] = ()
+
 
 @dataclass(frozen=True)
 class WebConfig:
-    host: str
-    port: int
-    page_size: int
-    store_base_url: str
-    secret_key: str | None
-    secure_cookie: bool
-    session_lifetime_hours: int
-    captcha_length: int
-    captcha_ttl_seconds: int
-    auth: WebAuthConfig
+    """Web application server, pagination, and authentication settings."""
+
+    host: str = "0.0.0.0"
+    port: int = 8080
+    page_size: int = 25
+    store_base_url: str = "https://www.nintendo.com"
+    secret_key: str | None = None
+    secure_cookie: bool = False
+    session_lifetime_hours: int = 168
+    captcha_length: int = 5
+    captcha_ttl_seconds: int = 300
+    auth: WebAuthConfig = field(default_factory=WebAuthConfig)
+
 
 @dataclass(frozen=True)
 class AppConfig:
-    schedule: ScheduleConfig
-    api: StoreApiConfig
-    movie_api: MovieApiConfig
-    database: DatabaseConfig
-    logging: LoggingConfig
-    web: WebConfig
-    config_path: Path | None
-    tmdb: TmdbApiConfig
+    """Top-level application configuration."""
+
+    schedule: ScheduleConfig = field(default_factory=ScheduleConfig)
+    api: StoreApiConfig = field(default_factory=StoreApiConfig)
+    movie_api: MovieApiConfig = field(default_factory=MovieApiConfig)
+    database: DatabaseConfig = field(default_factory=DatabaseConfig)
+    logging: LoggingConfig = field(default_factory=LoggingConfig)
+    web: WebConfig = field(default_factory=WebConfig)
+    config_path: Path | None = None
+    tmdb: TmdbApiConfig = field(default_factory=TmdbApiConfig)
+
 
 def _parse_refresh_entries(raw_entries: Any) -> list[RefreshTimeEntry]:
     if not isinstance(raw_entries, list) or not raw_entries:
