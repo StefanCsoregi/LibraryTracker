@@ -65,7 +65,7 @@ tmdb:
   # the "Get detailed movie information from TMDB" checkbox in Admin.
   enabled: true
   # OCI Vault secret OCID. The exact environment-variable name below can also be
-  # be configured here; a non-empty environment variable takes precedence.
+  # configured here; a non-empty environment variable takes precedence.
   access_token_secret_ocid: null
   LIBRARY_TRACKER_TMDB_API_READ_ACCESS_TOKEN_SECRET_OCID: null
   base_url: "https://api.themoviedb.org/3"
