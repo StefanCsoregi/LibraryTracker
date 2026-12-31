@@ -179,9 +179,19 @@ class WatchmodeClient:
         """Yield every Watchmode List Titles page; fail rather than accept a truncated snapshot."""
         page = 1
         total_pages: int | None = None
+        logger.info(
+            "Watchmode pagination started for %s: %d streaming source(s), page size %d.",
+            country.upper(), len(source_ids), WATCHMODE_PAGE_SIZE,
+        )
         while total_pages is None or page <= total_pages:
             if cancel_check is not None:
                 cancel_check()
+            logger.info(
+                "Fetching Watchmode catalogue page %d%s for %s.",
+                page,
+                f"/{total_pages}" if total_pages is not None else "",
+                country.upper(),
+            )
             payload = self._get_json("/list-titles/", {
                 "regions": country.upper(),
                 "types": "movie,tv_series,tv_miniseries,tv_movie,short_film",
@@ -206,8 +216,16 @@ class WatchmodeClient:
                 return
             if total_pages is None:
                 total_pages = reported_total
+                logger.info(
+                    "Watchmode reports %d catalogue page(s) for %s.",
+                    total_pages, country.upper(),
+                )
             elif reported_total != total_pages:
                 raise MovieApiError("Watchmode total_pages changed during pagination.")
+            logger.info(
+                "Received Watchmode catalogue page %d/%d for %s: %d title record(s).",
+                page, total_pages, country.upper(), len(payload["titles"]),
+            )
             yield payload["titles"]
             if page < total_pages and self.request_delay:
                 time.sleep(self.request_delay)
@@ -227,6 +245,12 @@ class WatchmodeClient:
         if cancel_check is not None:
             cancel_check()
         source_ids, matched_providers = self._resolve_provider_ids(country, providers)
+        logger.info(
+            "Resolved Watchmode streaming sources for %s: %s (configured providers matched: %s).",
+            country.upper(),
+            ", ".join(str(source_id) for source_id in source_ids),
+            ", ".join(matched_providers) or "none",
+        )
         if cancel_check is not None:
             cancel_check()
         title_records: dict[int, dict[str, Any]] = {}
@@ -235,6 +259,10 @@ class WatchmodeClient:
                 if not isinstance(item, dict) or not isinstance(item.get("id"), int):
                     raise MovieApiError("Watchmode returned a title without a valid numeric id.")
                 title_records[int(item["id"])] = item
+        logger.info(
+            "Finished Watchmode pagination for %s: %d unique title(s) received.",
+            country.upper(), len(title_records),
+        )
 
         shows: list[dict[str, Any]] = []
         for title_id, listed_title in title_records.items():
