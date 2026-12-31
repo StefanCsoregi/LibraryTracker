@@ -259,6 +259,9 @@ def run_refresh(
                                     country, list(movie_cfg.providers), country_shows,
                                     clear_legacy_library_once=True,
                                 )
+                                movie_db.refresh_filter_options(
+                                    country, list(movie_cfg.providers), movie_cfg.provider_aliases
+                                )
                                 pending_tmdb_countries.append((country, country_shows))
                                 logger.info(
                                     "Watchmode country=%s completed: fetched=%d added=%d updated=%d",
