@@ -248,6 +248,8 @@ def run_refresh(
                                     "Watchmode country=%s completed: fetched=%d added=%d updated=%d",
                                     country, len(country_shows), added_shows, updated_shows,
                                 )
+                            except RefreshCancelledError:
+                                raise
                             except Exception as exc:
                                 msg = f"Watchmode refresh failed for country {country}: {exc}"
                                 movie_refresh_success = False
@@ -258,6 +260,8 @@ def run_refresh(
                                     details="Country availability was left unchanged because the Watchmode snapshot was incomplete.",
                                 )
                                 logger.exception(msg)
+                    except RefreshCancelledError:
+                        raise
                     except Exception as exc:
                         msg = f"Watchmode API initialization failed: {exc}"
                         movie_refresh_success = False
@@ -426,6 +430,8 @@ def run_refresh(
                                 message=msg,
                                 details="Watchmode catalogue data and existing TMDB metadata were preserved.",
                             )
+                except RefreshCancelledError:
+                    raise
                 except Exception as tmdb_exc:
                     msg = f"TMDB enrichment initialization failed: {tmdb_exc}"
                     errors.append(msg)
