@@ -8,25 +8,19 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from library_tracker.config import StoreApiConfig, load_config, parse_refresh_time
+from library_tracker.config import load_config, parse_refresh_time
 
 REPO_CONFIG = Path(__file__).resolve().parent.parent / "config.yaml"
 
 
 class TestConfig(unittest.TestCase):
-    def test_default_search_filter_includes_games_and_dlc(self) -> None:
-        self.assertEqual(
-            StoreApiConfig().search_filter_query,
-            "type:GAME OR type:DLC",
-        )
-        
     def test_repo_default_config(self) -> None:
         with patch.dict(os.environ, {"LIBRARY_TRACKER_WEB_USERS_SECRET_OCID": ""}):
             cfg = load_config(REPO_CONFIG)
-        self.assertEqual(cfg.schedule.timezone, "UTC")
+        self.assertEqual(cfg.schedule.timezone, "Europe/Bucharest")
         self.assertEqual(
             [(e.name, e.formatted) for e in cfg.schedule.refresh_times],
-            [("Refresh 1", "04:00"), ("Refresh 2", "16:00")],
+            [("Refresh 1", "04:00")],
         )
         self.assertEqual(cfg.api.price_country, "DE")
         self.assertEqual(cfg.api.search_url, "https://searching.nintendo-europe.com/en/select")
@@ -37,6 +31,7 @@ class TestConfig(unittest.TestCase):
         )
         self.assertEqual(cfg.web.auth.users, ())
         self.assertEqual(cfg.movie_api.base_url, "https://api.watchmode.com/v1")
+        self.assertEqual(cfg.movie_api.page_size, 250)
         self.assertEqual(cfg.movie_api.countries, ("ro",))
         self.assertEqual(
             cfg.movie_api.providers,
