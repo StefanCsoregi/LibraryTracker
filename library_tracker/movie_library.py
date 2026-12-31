@@ -834,8 +834,8 @@ class MovieDatabase:
                         WHERE UPPER(json_extract(age.value, '$.country')) = ?
                           AND (LOWER(json_extract(age.value, '$.rating')) IN (""" + placeholders + """)
                             OR EXISTS (
-                              SELECT 1 FROM json_each(COALESCE(json_extract(age.value, '$.releases'), '[]')) release
-                              WHERE LOWER(json_extract(release.value, '$.certification')) IN (""" + placeholders + """)
+                              SELECT 1 FROM json_each(COALESCE(json_extract(age.value, '$.releases'), '[]')) rel
+                              WHERE LOWER(json_extract(rel.value, '$.certification')) IN (""" + placeholders + """)
                             ))
                     )""")
                     params.append(country.upper())
@@ -847,8 +847,8 @@ class MovieDatabase:
                         WHERE UPPER(json_extract(age.value, '$.country')) = ?
                           AND (NULLIF(json_extract(age.value, '$.rating'), '') IS NOT NULL
                             OR EXISTS (
-                              SELECT 1 FROM json_each(COALESCE(json_extract(age.value, '$.releases'), '[]')) release
-                              WHERE NULLIF(json_extract(release.value, '$.certification'), '') IS NOT NULL
+                              SELECT 1 FROM json_each(COALESCE(json_extract(age.value, '$.releases'), '[]')) rel
+                              WHERE NULLIF(json_extract(rel.value, '$.certification'), '') IS NOT NULL
                             ))
                     )""")
                     params.append(country.upper())
