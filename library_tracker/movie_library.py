@@ -688,7 +688,10 @@ class MovieDatabase:
     def _normalize_age_rating(value: Any) -> str:
         raw = str(value or "").strip().upper()
         digits = "".join(character for character in raw if character.isdigit())
-        return digits or raw
+        if digits:
+            return digits
+        # Treat punctuation/spacing variants of alphabetic ratings as identical.
+        return "".join(character for character in raw if character.isalnum())
 
     def _collect_filter_options(
         self, country: str = "ro", configured_providers: list[str] | tuple[str, ...] | None = None,
