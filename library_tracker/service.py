@@ -446,6 +446,9 @@ def run_refresh(
                             cancel_check=lambda: _check_refresh_cancelled(database),
                             include_details=include_tmdb_details,
                         )
+                        movie_db.refresh_filter_options(
+                            country, list(movie_cfg.providers), movie_cfg.provider_aliases
+                        )
                         if tmdb_errors:
                             sample = "; ".join(tmdb_errors[:5])
                             msg = (
