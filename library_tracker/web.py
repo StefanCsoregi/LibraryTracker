@@ -16,6 +16,7 @@ import secrets
 import subprocess
 from typing import Any, Callable
 import threading
+import time
 
 from flask import (
     Flask,
@@ -810,6 +811,7 @@ def create_app(
     @app.get("/api/shows")
     @login_required(None)
     def api_shows() -> Response:
+        api_started = time.perf_counter()
         movie_db = get_movie_db()
         # Movies use the first configured country internally; country is not a user-facing filter.
         country = app_config.movie_api.countries[0].strip().lower()
@@ -825,6 +827,7 @@ def create_app(
             page = max(1, int(request.args.get("page", "1")))
         except ValueError:
             page = 1
+        search_started = time.perf_counter()
         rows, total = movie_db.search_shows(
             query=request.args.get("q", ""),
             country=country,
@@ -838,40 +841,47 @@ def create_app(
             providers=selected_values("providers"),
             age_ratings=selected_values("age_ratings"),
         )
+        search_ms = (time.perf_counter() - search_started) * 1000
+
+        serialization_started = time.perf_counter()
         shows = []
+        json_fields = ("genres_json", "image_set_json", "streaming_options_json", "actions_json", "age_ratings_json")
         for row in rows:
             item = dict(row)
-            json_fields = (
-                "genres_json", "image_set_json", "streaming_options_json", "actions_json",
-                "spoken_languages_json", "episode_runtime_json", "posters_json",
-                "videos_json", "age_ratings_json", "seasons_json",
-                "tmdb_provider_categories_json",
-            )
             for key in json_fields:
                 try:
-                    default = "[]" if key in {
-                        "genres_json", "spoken_languages_json", "episode_runtime_json",
-                        "posters_json", "videos_json", "age_ratings_json", "seasons_json",
-                    } else "{}"
-                    item[key.removesuffix("_json")] = json.loads(item.pop(key) or default)
+                    item[key.removesuffix("_json")] = json.loads(item.pop(key) or ("[]" if key in {
+                        "genres_json", "actions_json", "age_ratings_json"
+                    } else "{}"))
                 except (TypeError, ValueError):
-                    item[key.removesuffix("_json")] = [] if key.endswith("_json") and key in {
-                        "genres_json", "spoken_languages_json", "episode_runtime_json",
-                        "posters_json", "videos_json", "age_ratings_json", "seasons_json",
+                    item[key.removesuffix("_json")] = [] if key in {
+                        "genres_json", "actions_json", "age_ratings_json"
                     } else {}
             shows.append(item)
-        return jsonify({
+        serialization_ms = (time.perf_counter() - serialization_started) * 1000
+
+        filters_started = time.perf_counter()
+        filter_options = movie_db.get_filter_options(
+            country, list(app_config.movie_api.providers), app_config.movie_api.provider_aliases
+        )
+        filters_ms = (time.perf_counter() - filters_started) * 1000
+        response = jsonify({
             "shows": shows,
             "total": total,
             "page": page,
             "page_size": app_config.web.page_size,
-            "filter_options": movie_db.get_filter_options(
-                country, list(app_config.movie_api.providers), app_config.movie_api.provider_aliases
-            ),
+            "filter_options": filter_options,
             "configured_providers": list(app_config.movie_api.providers),
             "provider_aliases": app_config.movie_api.provider_aliases,
             "action_types": movie_db.list_action_types(),
         })
+        response_bytes = len(response.get_data())
+        app.logger.info(
+            "Movies API timing: country=%s page=%d returned=%d total=%d search_ms=%.1f serialization_ms=%.1f filters_ms=%.1f total_ms=%.1f response_bytes=%d",
+            country, page, len(shows), total, search_ms, serialization_ms, filters_ms,
+            (time.perf_counter() - api_started) * 1000, response_bytes,
+        )
+        return response
 
     @app.post("/api/shows/<path:show_id>/actions")
     @login_required(None)
