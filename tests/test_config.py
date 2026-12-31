@@ -32,6 +32,11 @@ class TestConfig(unittest.TestCase):
         self.assertEqual(cfg.web.auth.users, ())
         self.assertEqual(cfg.movie_api.base_url, "https://api.watchmode.com/v1")
         self.assertEqual(cfg.movie_api.page_size, 250)
+        self.assertEqual(
+            cfg.movie_api.provider_aliases["prime"],
+            ("prime", "amazonprime", "amazonprimevideo", "primevideo"),
+        )
+        self.assertEqual(cfg.movie_api.provider_aliases["hbo"], ("hbo", "hbomax", "max"))
         self.assertEqual(cfg.movie_api.countries, ("ro",))
         self.assertEqual(
             cfg.movie_api.providers,
