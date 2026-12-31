@@ -142,7 +142,12 @@ class WatchmodeClient:
     def _resolve_provider_ids(
         self, country: str, providers: Iterable[str]
     ) -> tuple[list[int], list[str]]:
-        payload = self._get_json("/sources/", {"regions": country.upper()})
+        sources_params = {"regions": country.upper()}
+        sources_url = requests.Request(
+            "GET", f"{self.base_url}/sources/", params=sources_params
+        ).prepare().url
+        logger.info("Requesting Watchmode streaming providers: GET %s", sources_url)
+        payload = self._get_json("/sources/", sources_params)
         if not isinstance(payload, list):
             raise MovieApiError("Watchmode /sources response is not an array.")
 
