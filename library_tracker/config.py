@@ -348,6 +348,7 @@ def load_config(path: str | Path = "config.yaml") -> AppConfig:
     raw_tmdb = data.get("tmdb") or {}
     tmdb_secret_ocid = (
         os.environ.get("LIBRARY_TRACKER_TMDB_API_READ_ACCESS_TOKEN_SECRET_OCID")
+        or raw_tmdb.get("LIBRARY_TRACKER_TMDB_API_READ_ACCESS_TOKEN_SECRET_OCID")
         or raw_tmdb.get("access_token_secret_ocid")
     )
     tmdb_timeout = int(raw_tmdb["request_timeout_seconds"])
