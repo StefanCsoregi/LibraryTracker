@@ -421,6 +421,22 @@ class TestWebApp(unittest.TestCase):
         response = self.client.post("/api/admin/stop-refresh")
         self.assertEqual(response.status_code, 403)
 
+    def test_stale_running_database_record_does_not_report_live_refresh(self) -> None:
+        csrf = self._login()
+        with GameDatabase(self.db_path) as db:
+            db.start_refresh_run(trigger_type="test:interrupted")
+
+        status = self.client.get("/api/refresh/status")
+        self.assertEqual(status.status_code, 200)
+        self.assertFalse(status.get_json()["in_progress"])
+
+        stop = self.client.post(
+            "/api/admin/stop-refresh",
+            headers={"X-CSRF-Token": csrf},
+        )
+        self.assertEqual(stop.status_code, 409)
+        self.assertEqual(stop.get_json()["status"], "not_running")
+
     def test_admin_can_trigger_manual_refresh_and_readers_cannot(self) -> None:
         csrf = self._login()
         with patch("library_tracker.web.run_refresh") as mock_refresh:
