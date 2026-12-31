@@ -30,8 +30,9 @@ def _enrich_country_shows_with_tmdb(
     shows: list[dict],
     database: GameDatabase | None = None,
     cancel_check: Callable[[], None] | None = None,
+    include_details: bool = True,
 ) -> list[str]:
-    """Enrich after the Nintendo refresh, stopping metadata calls after 10 consecutive failures."""
+    """Enrich providers and optionally detailed metadata after the Nintendo refresh."""
     cached = movie_db.get_tmdb_identifiers([str(show["id"]) for show in shows])
     errors: list[str] = []
     try:
@@ -40,7 +41,10 @@ def _enrich_country_shows_with_tmdb(
         consecutive_errors = 0
     metadata_circuit_open = consecutive_errors >= 10
     total = len(shows)
-    logger.info("Starting TMDB enrichment for country=%s titles=%d", country, total)
+    logger.info(
+        "Starting TMDB enrichment for country=%s titles=%d detailed_metadata_enabled=%s",
+        country, total, include_details,
+    )
     for index, show in enumerate(shows, start=1):
         if cancel_check is not None:
             try:
@@ -60,7 +64,7 @@ def _enrich_country_shows_with_tmdb(
         try:
             enriched = tmdb_client.enrich_show(
                 show, country=country,
-                include_metadata=needs_metadata and not metadata_circuit_open,
+                include_metadata=include_details and needs_metadata and not metadata_circuit_open,
                 include_providers=True,
             )
             show.update(enriched)
@@ -402,12 +406,21 @@ def run_refresh(
                 stats.games_refreshed = True
 
             # Step 2: Enrich the already-persisted Watchmode catalogue with TMDB,
-            # only after Nintendo catalogue and pricing work has completed.
-            if pending_tmdb_countries and config.tmdb.enabled:
+            # only after Nintendo catalogue and pricing work has completed. The
+            # Admin setting controls detailed metadata; provider availability is
+            # still refreshed when detailed metadata retrieval is switched off.
+            if pending_tmdb_countries:
                 tmdb_cfg = config.tmdb
                 tmdb_client = None
                 movie_db = MovieDatabase(config.database.path)
                 try:
+                    include_tmdb_details = refresh_settings.get("tmdb_details", True)
+                    if not include_tmdb_details:
+                        logger.info(
+                            "TMDB detailed metadata retrieval disabled in Admin settings; "
+                            "refreshing provider availability only for %d queued title(s).",
+                            sum(len(items) for _, items in pending_tmdb_countries),
+                        )
                     if not tmdb_cfg.access_token_secret_ocid:
                         raise ValueError(
                             "TMDB enrichment is enabled but no API Read Access Token secret is configured. "
@@ -428,6 +441,7 @@ def run_refresh(
                         tmdb_errors = _enrich_country_shows_with_tmdb(
                             tmdb_client, movie_db, country, country_shows, database=database,
                             cancel_check=lambda: _check_refresh_cancelled(database),
+                            include_details=include_tmdb_details,
                         )
                         if tmdb_errors:
                             sample = "; ".join(tmdb_errors[:5])
