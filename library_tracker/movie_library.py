@@ -929,12 +929,20 @@ class MovieDatabase:
         where = " AND ".join(clauses)
         page = max(1, int(page))
         page_size = max(1, min(100, int(page_size)))
+        count_started = time.perf_counter()
         total = self.conn.execute(
             f"SELECT COUNT(*) FROM shows s JOIN show_availability a ON a.show_id=s.show_id WHERE {where}",
             params,
         ).fetchone()[0]
+        count_ms = (time.perf_counter() - count_started) * 1000
+
+        page_started = time.perf_counter()
         rows = self.conn.execute(f"""
-            SELECT s.*, a.country, a.is_available, a.catalogs_json,
+            SELECT s.show_id, s.show_type, s.title, s.original_title, s.overview,
+                   s.release_year, s.first_air_year, s.last_air_year, s.runtime,
+                   s.genres_json, s.image_set_json, s.streaming_options_json,
+                   s.tmdb_id, s.age_ratings_json,
+                   a.country, a.is_available,
                    (SELECT json_group_array(json_object('action', x.action, 'scope', x.scope))
                     FROM library_item_actions x
                     WHERE x.item_type='show' AND x.item_id=s.show_id AND x.is_active=1
@@ -945,6 +953,11 @@ class MovieDatabase:
             ORDER BY s.title COLLATE NOCASE
             LIMIT ? OFFSET ?
         """, [user_id, *params, page_size, (page - 1) * page_size]).fetchall()
+        page_ms = (time.perf_counter() - page_started) * 1000
+        logger.info(
+            "Movies database search timing: country=%s page=%d page_size=%d total=%d returned=%d count_ms=%.1f page_ms=%.1f",
+            country.lower(), page, page_size, total, len(rows), count_ms, page_ms,
+        )
         return [dict(row) for row in rows], int(total)
 
     def register_action_type(self, action: str, scope: str) -> None:
