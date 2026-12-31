@@ -14,6 +14,7 @@ class TestScheduler(unittest.TestCase):
     def setUp(self) -> None:
         self.schedule = ScheduleConfig(
             timezone="UTC",
+            run_on_startup_if_empty=True,
             refresh_times=[
                 RefreshTimeEntry(name="Refresh 1", hour=4, minute=0),
                 RefreshTimeEntry(name="Refresh 2", hour=16, minute=0),
@@ -41,6 +42,7 @@ class TestScheduler(unittest.TestCase):
     def test_non_utc_timezone(self) -> None:
         schedule = ScheduleConfig(
             timezone="Europe/Bucharest",
+            run_on_startup_if_empty=True,
             refresh_times=[
                 RefreshTimeEntry(name="Refresh 1", hour=4, minute=0),
                 RefreshTimeEntry(name="Refresh 2", hour=16, minute=0),
