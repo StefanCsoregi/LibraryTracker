@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import datetime, timezone
 from decimal import Decimal
 import os
@@ -13,10 +14,8 @@ from unittest.mock import patch
 
 from library_tracker.client import parse_game_doc
 from library_tracker.config import (
-    AppConfig,
     DatabaseConfig,
     WebAuthConfig,
-    WebConfig,
     WebUserConfig,
     load_config,
 )
@@ -31,11 +30,12 @@ class TestWebApp(unittest.TestCase):
     def setUp(self) -> None:
         self._tmp = tempfile.TemporaryDirectory()
         self.db_path = Path(self._tmp.name) / "web_test.db"
-        self.config = AppConfig(
+        base_config = load_config(REPO_CONFIG)
+        self.config = replace(
+            base_config,
             database=DatabaseConfig(path=self.db_path),
-            web=WebConfig(
-                page_size=25,
-                store_base_url="https://www.nintendo.com",
+            web=replace(
+                base_config.web,
                 secret_key="test-secret-key",
                 auth=WebAuthConfig(
                     users=(
@@ -256,7 +256,12 @@ class TestWebApp(unittest.TestCase):
 
     def test_web_app_requires_users_or_vault_secret(self) -> None:
         with self.assertRaisesRegex(RuntimeError, "LIBRARY_TRACKER_WEB_USERS_SECRET_OCID"):
-            create_app(config=AppConfig())
+            base_config = load_config(REPO_CONFIG)
+            no_auth_config = replace(
+                base_config,
+                web=replace(base_config.web, auth=WebAuthConfig(users_secret_ocid=None)),
+            )
+            create_app(config=no_auth_config)
 
     def test_unauthenticated_redirects_and_api_returns_401(self) -> None:
         self.assertEqual(self.client.get("/").status_code, 302)
