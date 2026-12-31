@@ -703,6 +703,8 @@ class MovieDatabase:
                     continue
                 value = str(service.get("id") or name)
                 providers.setdefault(value, {"value": value, "name": name, "logo": str(service.get("logo") or "")})
+                if not providers[value]["logo"] and service.get("logo"):
+                    providers[value]["logo"] = str(service["logo"])
             try:
                 age_rows = json.loads(row["age_ratings_json"] or "[]")
             except (TypeError, ValueError):
@@ -790,7 +792,7 @@ class MovieDatabase:
             else:
                 clauses.append("""EXISTS (
                     SELECT 1 FROM json_each(s.genres_json) genre
-                    WHERE LOWER(CASE WHEN json_type(genre.value)='object'
+                    WHERE LOWER(CASE WHEN genre.type='object'
                         THEN json_extract(genre.value, '$.name') ELSE genre.value END)
                     IN (""" + ",".join("LOWER(?)" for _ in genres) + """)
                 )""")
