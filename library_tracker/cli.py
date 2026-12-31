@@ -4,38 +4,15 @@ from __future__ import annotations
 
 import argparse
 import json
-import logging
-from logging.handlers import RotatingFileHandler
 import sys
 from typing import Sequence
 
 from .config import AppConfig, load_config
+from .logging_config import configure_logging
 from .database import GameDatabase
 from .models import UserAction
 from .scheduler import DailyScheduler, list_upcoming_runs
 from .service import RefreshAlreadyRunningError, run_refresh
-
-
-def _configure_logging(config: AppConfig) -> None:
-    handlers: list[logging.Handler] = [logging.StreamHandler(sys.stdout)]
-    if config.logging.file is not None:
-        config.logging.file.parent.mkdir(parents=True, exist_ok=True)
-        handlers.append(
-            RotatingFileHandler(
-                config.logging.file,
-                maxBytes=5 * 1024 * 1024,
-                backupCount=3,
-                encoding="utf-8",
-            )
-        )
-
-    logging.basicConfig(
-        level=getattr(logging, config.logging.level, logging.INFO),
-        format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
-        datefmt="%Y-%m-%d %H:%M:%S",
-        handlers=handlers,
-        force=True,
-    )
 
 
 def _format_price(game: dict) -> str:
@@ -275,7 +252,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(f"Configuration error: {exc}", file=sys.stderr)
         return 1
 
-    _configure_logging(config)
+    configure_logging(config, include_file=True)
 
     handlers = {
         "daemon": _cmd_daemon,
