@@ -238,6 +238,8 @@ def run_refresh(
                             request_delay=movie_cfg.request_delay_seconds,
                             page_size=movie_cfg.page_size,
                             user_agent=app_config.api.user_agent,
+                provider_aliases=movie_cfg.provider_aliases,
+                            provider_aliases=movie_cfg.provider_aliases,
                         )
                         for country in movie_cfg.countries:
                             try:
