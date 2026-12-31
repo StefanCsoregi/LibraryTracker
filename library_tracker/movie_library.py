@@ -875,10 +875,14 @@ class MovieDatabase:
             )
 
     def list_action_types(self) -> list[dict[str, str]]:
-        rows = self.conn.execute(
-            "SELECT action, scope FROM library_action_types ORDER BY scope, action"
-        ).fetchall()
-        return [dict(row) for row in rows]
+        """Return the supported Movies actions in the order used by the card controls."""
+        return [
+            {"action": "Like", "scope": "user"},
+            {"action": "Dislike", "scope": "user"},
+            {"action": "Neutral", "scope": "user"},
+            {"action": "Save for later", "scope": "user"},
+            {"action": "Seen", "scope": "global"},
+        ]
 
     def set_action(
         self, show_id: str, action: str, *, user_id: str, active: bool
