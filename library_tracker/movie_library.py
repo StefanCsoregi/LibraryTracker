@@ -173,12 +173,15 @@ class WatchmodeClient:
         return source_ids, [provider for provider, ids in matches.items() if ids]
 
     def iter_country_title_pages(
-        self, country: str, source_ids: list[int]
+        self, country: str, source_ids: list[int],
+        cancel_check: Callable[[], None] | None = None,
     ):
         """Yield every Watchmode List Titles page; fail rather than accept a truncated snapshot."""
         page = 1
         total_pages: int | None = None
         while total_pages is None or page <= total_pages:
+            if cancel_check is not None:
+                cancel_check()
             payload = self._get_json("/list-titles/", {
                 "regions": country.upper(),
                 "types": "movie,tv_series,tv_miniseries,tv_movie,short_film",
@@ -214,15 +217,20 @@ class WatchmodeClient:
         self,
         country: str,
         providers: Iterable[str],
+        cancel_check: Callable[[], None] | None = None,
     ) -> list[dict[str, Any]]:
         """Fetch the Romanian Watchmode catalogue using List Titles only.
 
         Per-title details and source lookups are deliberately not used. TMDB
         enriches new library entries and refreshes provider availability.
         """
+        if cancel_check is not None:
+            cancel_check()
         source_ids, matched_providers = self._resolve_provider_ids(country, providers)
+        if cancel_check is not None:
+            cancel_check()
         title_records: dict[int, dict[str, Any]] = {}
-        for page in self.iter_country_title_pages(country, source_ids):
+        for page in self.iter_country_title_pages(country, source_ids, cancel_check=cancel_check):
             for item in page:
                 if not isinstance(item, dict) or not isinstance(item.get("id"), int):
                     raise MovieApiError("Watchmode returned a title without a valid numeric id.")
