@@ -92,6 +92,7 @@ class TMDBClient:
         self.retry_backoff = retry_backoff
         self.request_delay = request_delay
         self.session = session or requests.Session()
+        self._logged_first_request = False
         self.session.headers.update({
             "Authorization": f"Bearer {access_token.strip()}",
             "Accept": "application/json",
@@ -110,6 +111,26 @@ class TMDBClient:
                 response = self.session.get(
                     f"{self.base_url}{path}", params=params, timeout=self.timeout
                 )
+                if not self._logged_first_request:
+                    self._logged_first_request = True
+                    logger.info(
+                        "First TMDB request: GET %s (status=%s).",
+                        getattr(response, "url", f"{self.base_url}{path}"),
+                        response.status_code,
+                    )
+                    try:
+                        response_preview = json.dumps(
+                            response.json(), ensure_ascii=False, separators=(",", ":")
+                        )
+                    except ValueError:
+                        response_preview = response.text
+                    max_preview_chars = 4000
+                    if len(response_preview) > max_preview_chars:
+                        response_preview = (
+                            response_preview[:max_preview_chars]
+                            + f"... [truncated; total_chars={len(response_preview)}]"
+                        )
+                    logger.info("First TMDB response body: %s", response_preview)
                 if response.status_code in {429, 500, 502, 503, 504} and attempt < self.max_retries:
                     retry_after = response.headers.get("Retry-After")
                     try:
