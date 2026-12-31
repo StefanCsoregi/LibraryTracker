@@ -67,7 +67,7 @@ tmdb:
   # OCI Vault secret OCID. The exact environment-variable name below can also be
   # configured here; a non-empty environment variable takes precedence.
   access_token_secret_ocid: null
-  LIBRARY_TRACKER_TMDB_API_READ_ACCESS_TOKEN_SECRET_OCID: null
+  LIBRARY_TRACKER_TMDB_API_READ_ACCESS_TOKEN_SECRET_OCID: ocid1.vaultsecret.oc1.eu-frankfurt-1.amaaaaaaa6zg52qauxcvqgrt65h2lmepw5zw2lkoil2uvqu5bxqpuipfcriq
   base_url: "https://api.themoviedb.org/3"
   language: "en-US"
   request_timeout_seconds: 30
