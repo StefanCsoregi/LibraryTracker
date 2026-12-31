@@ -97,6 +97,7 @@ class MovieApiConfig:
 
 @dataclass(frozen=True)
 class TmdbApiConfig:
+    enabled: bool
     access_token_secret_ocid: str | None
     base_url: str
     language: str
@@ -356,6 +357,7 @@ def load_config(path: str | Path = "config.yaml") -> AppConfig:
     if tmdb_timeout < 1 or tmdb_delay < 0 or tmdb_retries < 0 or tmdb_backoff < 0:
         raise ValueError("Invalid TMDB timeout, delay, or retry setting.")
     tmdb_cfg = TmdbApiConfig(
+        enabled=bool(raw_tmdb["enabled"]),
         access_token_secret_ocid=str(tmdb_secret_ocid).strip() if tmdb_secret_ocid else None,
         base_url=str(raw_tmdb["base_url"]).strip().rstrip("/"),
         language=str(raw_tmdb["language"]).strip() or "en-US",
