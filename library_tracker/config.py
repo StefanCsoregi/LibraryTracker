@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
 import re
 from typing import Any
@@ -53,45 +53,32 @@ class RefreshTimeEntry:
 
 @dataclass(frozen=True)
 class ScheduleConfig:
-    """Recurring daily schedule settings."""
-
-    timezone: str = "Europe/Bucharest"
-    refresh_times: list[RefreshTimeEntry] = field(
-        default_factory=lambda: [
-            RefreshTimeEntry(name="Refresh 1", hour=4, minute=0),
-            RefreshTimeEntry(name="Refresh 2", hour=16, minute=0),
-        ]
-    )
-    run_on_startup_if_empty: bool = True
+    timezone: str
+    refresh_times: list[RefreshTimeEntry]
+    run_on_startup_if_empty: bool
 
     @property
     def zoneinfo(self) -> ZoneInfo:
         return ZoneInfo(self.timezone)
 
-
 @dataclass(frozen=True)
 class StoreApiConfig:
-    """Store catalog and pricing API settings."""
-
-    search_url: str = "https://searching.nintendo-europe.com/en/select"
-    search_query: str = "*"
-    search_filter_query: str = "type:GAME OR type:DLC"
-    page_size: int = 200
-    price_url: str = "https://api.ec.nintendo.com/v1/price"
-    price_country: str = "DE"
-    price_lang: str = "en"
-    price_batch_size: int = 50
-    request_timeout_seconds: int = 30
-    request_delay_seconds: float = 0.2
-    max_retries: int = 3
-    retry_backoff_seconds: float = 2.0
-    user_agent: str = "LibraryTracker/1.0 (+https://github.com/StefanCsoregi/LibraryTracker)"
-
+    search_url: str
+    search_query: str
+    search_filter_query: str
+    page_size: int
+    price_url: str
+    price_country: str
+    price_lang: str
+    price_batch_size: int
+    request_timeout_seconds: int
+    request_delay_seconds: float
+    max_retries: int
+    retry_backoff_seconds: float
+    user_agent: str
 
 @dataclass(frozen=True)
 class MovieApiConfig:
-    """Watchmode API and streaming-provider settings."""
-
     enabled: bool
     api_key_secret_ocid: str | None
     base_url: str
@@ -105,85 +92,63 @@ class MovieApiConfig:
 
     @property
     def catalogs(self) -> tuple[str, ...]:
-        """Legacy alias retained for integrations that read the former setting."""
         return self.providers
 
 @dataclass(frozen=True)
 class TmdbApiConfig:
-    """TMDB metadata and streaming-provider enrichment settings."""
-
-    enabled: bool = False
-    access_token_secret_ocid: str | None = None
-    base_url: str = "https://api.themoviedb.org/3"
-    language: str = "en-US"
-    request_timeout_seconds: int = 30
-    request_delay_seconds: float = 0.1
-    max_retries: int = 3
-    retry_backoff_seconds: float = 1.0
-
+    enabled: bool
+    access_token_secret_ocid: str | None
+    base_url: str
+    language: str
+    request_timeout_seconds: int
+    request_delay_seconds: float
+    max_retries: int
+    retry_backoff_seconds: float
 
 @dataclass(frozen=True)
 class DatabaseConfig:
-    """SQLite database configuration."""
-
-    path: Path = Path("data/library_tracker.db")
-
+    path: Path
 
 @dataclass(frozen=True)
 class LoggingConfig:
-    """Logging configuration."""
-
-    level: str = "INFO"
-    file: Path | None = None
-
+    level: str
+    file: Path | None
 
 @dataclass(frozen=True)
 class WebUserConfig:
-    """A user allowed to sign in to the web application."""
-
     username: str
     password: str
     is_admin: bool = False
     areas: tuple[str, ...] = ()
 
-
 @dataclass(frozen=True)
 class WebAuthConfig:
-    """OCI Vault reference and optional injected users for tests."""
-
-    users_secret_ocid: str | None = None
+    users_secret_ocid: str | None
     users: tuple[WebUserConfig, ...] = ()
-
 
 @dataclass(frozen=True)
 class WebConfig:
-    """Web application server, pagination, and authentication settings."""
-
-    host: str = "0.0.0.0"
-    port: int = 8080
-    page_size: int = 25
-    store_base_url: str = "https://www.nintendo.com"
-    secret_key: str | None = None
-    secure_cookie: bool = False
-    session_lifetime_hours: int = 168
-    captcha_length: int = 5
-    captcha_ttl_seconds: int = 300
-    auth: WebAuthConfig = field(default_factory=WebAuthConfig)
-
+    host: str
+    port: int
+    page_size: int
+    store_base_url: str
+    secret_key: str | None
+    secure_cookie: bool
+    session_lifetime_hours: int
+    captcha_length: int
+    captcha_ttl_seconds: int
+    auth: WebAuthConfig
 
 @dataclass(frozen=True)
 class AppConfig:
-    """Top-level application configuration."""
-
-    schedule: ScheduleConfig = field(default_factory=ScheduleConfig)
-    api: StoreApiConfig = field(default_factory=StoreApiConfig)
-    movie_api: MovieApiConfig = field(default_factory=MovieApiConfig)
-    database: DatabaseConfig = field(default_factory=DatabaseConfig)
-    logging: LoggingConfig = field(default_factory=LoggingConfig)
-    web: WebConfig = field(default_factory=WebConfig)
-    config_path: Path | None = None
-    tmdb: TmdbApiConfig = field(default_factory=TmdbApiConfig)
-
+    schedule: ScheduleConfig
+    api: StoreApiConfig
+    movie_api: MovieApiConfig
+    database: DatabaseConfig
+    logging: LoggingConfig
+    web: WebConfig
+    config_path: Path | None
+    tmdb: TmdbApiConfig
 
 def _parse_refresh_entries(raw_entries: Any) -> list[RefreshTimeEntry]:
     if not isinstance(raw_entries, list) or not raw_entries:
@@ -260,10 +225,7 @@ def load_config(path: str | Path = "config.yaml") -> AppConfig:
             "Use an IANA timezone name such as 'UTC', 'Europe/Bucharest', or 'Europe/Berlin'."
         ) from exc
 
-    if "refresh_times" in raw_schedule and raw_schedule["refresh_times"] is not None:
-        refresh_times = _parse_refresh_entries(raw_schedule["refresh_times"])
-    else:
-        refresh_times = _parse_refresh_entries(raw_schedule["refresh_times"])
+    refresh_times = _parse_refresh_entries(raw_schedule["refresh_times"])
 
     schedule_cfg = ScheduleConfig(
         timezone=tz_name,
