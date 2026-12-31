@@ -144,7 +144,7 @@
   function normalizeAgeRating(value) {
     const raw = String(value || "").trim().toUpperCase();
     const digits = raw.replace(/[^0-9]/g, "");
-    return digits || raw;
+    return digits || raw.replace(/[^A-Z0-9]/g, "");
   }
 
   function getAgeRating(show) {
