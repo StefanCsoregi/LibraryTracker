@@ -779,13 +779,11 @@ class MovieDatabase:
             "age_ratings": [{"value": value, "name": value} for value in sorted(age_ratings, key=lambda value: (value == "Unrated", value.casefold()))],
         }
 
-    def refresh_filter_options(
-        self, country: str, configured_providers: list[str] | tuple[str, ...],
-        provider_aliases: dict[str, tuple[str, ...] | list[str]] | None = None,
+    def _save_filter_options(
+        self, country: str, options: dict[str, list[dict[str, str]]]
     ) -> None:
-        """Rebuild and persist distinct filter options after a catalogue refresh."""
+        """Persist the computed filter options for a country."""
         from datetime import datetime, timezone
-        options = self._collect_filter_options(country, configured_providers, provider_aliases)
         now = datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
         with self.conn:
             self.conn.execute(
@@ -796,10 +794,19 @@ class MovieDatabase:
                 (country.lower(), json.dumps(options, ensure_ascii=False), now),
             )
 
+    def refresh_filter_options(
+        self, country: str, configured_providers: list[str] | tuple[str, ...],
+        provider_aliases: dict[str, tuple[str, ...] | list[str]] | None = None,
+    ) -> None:
+        """Rebuild and persist distinct filter options after a catalogue refresh."""
+        options = self._collect_filter_options(country, configured_providers, provider_aliases)
+        self._save_filter_options(country, options)
+
     def get_filter_options(
         self, country: str = "ro", configured_providers: list[str] | tuple[str, ...] | None = None,
         provider_aliases: dict[str, tuple[str, ...] | list[str]] | None = None,
     ) -> dict[str, list[dict[str, str]]]:
+        started = time.perf_counter()
         row = self.conn.execute(
             "SELECT options_json FROM movie_filter_options WHERE country=?", (country.lower(),)
         ).fetchone()
@@ -807,10 +814,24 @@ class MovieDatabase:
             try:
                 cached = json.loads(row["options_json"])
                 if isinstance(cached, dict):
+                    logger.info(
+                        "Movies filter options: country=%s source=cache duration_ms=%.1f",
+                        country.lower(), (time.perf_counter() - started) * 1000,
+                    )
                     return cached
             except (TypeError, ValueError):
-                pass
-        return self._collect_filter_options(country, configured_providers, provider_aliases)
+                logger.warning(
+                    "Movies filter options cache is invalid for country=%s; rebuilding it.",
+                    country.lower(),
+                )
+
+        options = self._collect_filter_options(country, configured_providers, provider_aliases)
+        self._save_filter_options(country, options)
+        logger.info(
+            "Movies filter options: country=%s source=rebuilt duration_ms=%.1f",
+            country.lower(), (time.perf_counter() - started) * 1000,
+        )
+        return options
 
     def search_shows(
         self, *, query: str = "", show_type: str = "", country: str = "ro",
