@@ -29,6 +29,7 @@ def _enrich_country_shows_with_tmdb(
     country: str,
     shows: list[dict],
     database: GameDatabase | None = None,
+    cancel_check: Callable[[], None] | None = None,
 ) -> list[str]:
     """Enrich after the Nintendo refresh, stopping metadata calls after 10 consecutive failures."""
     cached = movie_db.get_tmdb_identifiers([str(show["id"]) for show in shows])
@@ -41,6 +42,13 @@ def _enrich_country_shows_with_tmdb(
     total = len(shows)
     logger.info("Starting TMDB enrichment for country=%s titles=%d", country, total)
     for index, show in enumerate(shows, start=1):
+        if cancel_check is not None:
+            try:
+                cancel_check()
+            except RefreshCancelledError:
+                if index > 1 and hasattr(movie_db, "update_tmdb_enrichment"):
+                    movie_db.update_tmdb_enrichment(shows[:index - 1])
+                raise
         show_id = str(show["id"])
         state = cached.get(show_id)
         needs_metadata = state is None or not state.get("tmdb_metadata_checked_at")
