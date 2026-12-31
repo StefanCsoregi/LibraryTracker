@@ -455,7 +455,9 @@ def create_app(
     def api_admin_stop_refresh() -> Any:
         if not _validate_csrf():
             return jsonify({"error": "Invalid CSRF token."}), 403
-        if not is_refresh_running(app_config):
+        with refresh_state_lock:
+            web_refresh_active = refresh_state["in_progress"]
+        if not web_refresh_active and not is_refresh_running(app_config):
             return jsonify({
                 "status": "not_running",
                 "message": "There is no active data refresh to stop.",
