@@ -476,7 +476,7 @@ def create_app(
             return jsonify({"error": "Confirmation is required."}), 400
 
         if action == "pull":
-            repo_path = Path(app_config.config_path or Path.cwd()).resolve().parent
+            repo_path = Path(__file__).resolve().parents[1]
             command = ["/usr/bin/git", "-C", str(repo_path), "pull", "--ff-only", "origin", "main"]
             success_message = "Code pulled from GitHub successfully."
         elif action in {"restart-daemon", "restart-web"}:
@@ -484,8 +484,17 @@ def create_app(
                 "restart-daemon": "library-tracker",
                 "restart-web": "library-tracker-web",
             }[action]
-            command = ["/usr/bin/sudo", "-n", "/usr/bin/systemctl", "restart", service_name]
-            success_message = f"{service_name} restarted successfully."
+            if action == "restart-web":
+                command = [
+                    "/usr/bin/sudo", "-n", "/usr/bin/systemd-run",
+                    "--unit=library-tracker-web-admin-restart",
+                    "--on-active=3s",
+                    "/usr/bin/systemctl", "restart", service_name,
+                ]
+                success_message = "Restart scheduled; waiting for the web service to return."
+            else:
+                command = ["/usr/bin/sudo", "-n", "/usr/bin/systemctl", "restart", service_name]
+                success_message = f"{service_name} restarted successfully."
         else:
             return jsonify({"error": "Unsupported server action."}), 400
 
