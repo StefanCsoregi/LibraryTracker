@@ -787,6 +787,65 @@ class TestWebApp(unittest.TestCase):
         with GameDatabase(self.db_path) as db:
             self.assertEqual(db.count_games(), 5)
 
+    def test_admin_server_actions_require_confirmation_and_are_admin_only(self) -> None:
+        csrf = self._login("owner", "owner-test-password")
+        page = self.client.get("/admin")
+        self.assertIn(b"Pull code from GitHub", page.data)
+        self.assertIn(b"Restart library-tracker-web", page.data)
+
+        missing_confirmation = self.client.post(
+            "/api/admin/server-action",
+            json={"action": "restart-daemon"},
+            headers={"X-CSRF-Token": csrf},
+        )
+        self.assertEqual(missing_confirmation.status_code, 400)
+
+        with patch("library_tracker.web.subprocess.run") as run:
+            run.return_value.returncode = 0
+            run.return_value.stdout = "Already up to date.\\n"
+            run.return_value.stderr = ""
+            response = self.client.post(
+                "/api/admin/server-action",
+                json={"action": "pull", "confirm": True},
+                headers={"X-CSRF-Token": csrf},
+            )
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("Code pulled from GitHub successfully", response.get_json()["message"])
+        self.assertIn("git", run.call_args.args[0])
+
+        self.client.post("/logout", data={"csrf_token": csrf})
+        reader_csrf = self._login("reader", "reader-test-password")
+        denied = self.client.post(
+            "/api/admin/server-action",
+            json={"action": "pull", "confirm": True},
+            headers={"X-CSRF-Token": reader_csrf},
+        )
+        self.assertEqual(denied.status_code, 403)
+
+    def test_admin_logs_filter_by_service_count_and_search(self) -> None:
+        csrf = self._login("owner", "owner-test-password")
+        with patch("library_tracker.web.subprocess.run") as run:
+            run.return_value.returncode = 0
+            run.return_value.stderr = ""
+            run.return_value.stdout = (
+                "2026-12-31T10:00:00+02:00 INFO starting\\n"
+                "2026-12-31T10:01:00+02:00 ERROR failed request\\n"
+                "2026-12-31T10:02:00+02:00 INFO refresh complete\\n"
+            )
+            response = self.client.get(
+                "/api/admin/logs?service=library-tracker-web&lines=1&search=error"
+            )
+        self.assertEqual(response.status_code, 200)
+        payload = response.get_json()
+        self.assertEqual(payload["service"], "library-tracker-web")
+        self.assertEqual(payload["requested_lines"], 1)
+        self.assertEqual(len(payload["logs"]), 1)
+        self.assertIn("ERROR failed request", payload["logs"][0])
+        self.assertEqual(run.call_args.args[0][2], "library-tracker-web")
+
+        invalid = self.client.get("/api/admin/logs?service=unknown")
+        self.assertEqual(invalid.status_code, 400)
+
     def test_admin_console_is_not_available_to_non_admin(self) -> None:
         csrf = self._login("reader", "reader-test-password")
         self.assertEqual(self.client.get("/admin").status_code, 404)
