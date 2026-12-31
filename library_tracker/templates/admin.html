@@ -141,6 +141,22 @@
           const data = await response.json();
           if (!response.ok) throw new Error(data.error || "Operation failed.");
           serverStatus.textContent = data.message;
+          if (action === "restart-web") {
+            serverStatus.textContent = "Waiting for library-tracker-web to restart…";
+            let recovered = false;
+            for (let attempt = 0; attempt < 30; attempt += 1) {
+              await new Promise(resolve => window.setTimeout(resolve, 1000));
+              try {
+                const health = await fetch("/health", {cache: "no-store"});
+                if (health.ok) {
+                  recovered = true;
+                  break;
+                }
+              } catch (_) {}
+            }
+            if (!recovered) throw new Error("The web service did not become available within 30 seconds. Check its systemd logs.");
+            serverStatus.textContent = "library-tracker-web restarted successfully.";
+          }
           if (data.output) serverStatus.textContent += " " + data.output.trim();
         } catch (error) {
           serverStatus.textContent = error.message;
