@@ -667,6 +667,67 @@ class MovieDatabase:
                 result[row["show_id"]] = dict(row)
         return result
 
+    def get_filter_options(self, country: str = "ro") -> dict[str, list[dict[str, str]]]:
+        """Collect distinct genres, providers (including logos), and regional age ratings."""
+        country_key = country.lower()
+        rows = self.conn.execute("""
+            SELECT s.genres_json, s.streaming_options_json, s.age_ratings_json
+            FROM shows s JOIN show_availability a ON a.show_id = s.show_id
+            WHERE a.country = ?
+        """, (country_key,)).fetchall()
+        genres: dict[str, str] = {}
+        providers: dict[str, dict[str, str]] = {}
+        age_ratings: set[str] = set()
+        has_unrated = False
+        for row in rows:
+            try:
+                genre_rows = json.loads(row["genres_json"] or "[]")
+            except (TypeError, ValueError):
+                genre_rows = []
+            for genre in genre_rows if isinstance(genre_rows, list) else []:
+                name = genre if isinstance(genre, str) else genre.get("name") if isinstance(genre, dict) else None
+                if name and str(name).strip():
+                    cleaned = str(name).strip()
+                    genres.setdefault(cleaned.casefold(), cleaned)
+            try:
+                streaming = json.loads(row["streaming_options_json"] or "{}")
+            except (TypeError, ValueError):
+                streaming = {}
+            country_options = streaming.get(country_key, []) if isinstance(streaming, dict) else []
+            for option in country_options if isinstance(country_options, list) else []:
+                service = option.get("service") if isinstance(option, dict) else None
+                if not isinstance(service, dict):
+                    continue
+                name = str(service.get("name") or service.get("id") or "").strip()
+                if not name:
+                    continue
+                value = str(service.get("id") or name)
+                providers.setdefault(value, {"value": value, "name": name, "logo": str(service.get("logo") or "")})
+            try:
+                age_rows = json.loads(row["age_ratings_json"] or "[]")
+            except (TypeError, ValueError):
+                age_rows = []
+            regional_ratings: set[str] = set()
+            for age_row in age_rows if isinstance(age_rows, list) else []:
+                if not isinstance(age_row, dict) or str(age_row.get("country") or "").upper() != country_key.upper():
+                    continue
+                if age_row.get("rating"):
+                    regional_ratings.add(str(age_row["rating"]).strip())
+                for release in age_row.get("releases") or []:
+                    if isinstance(release, dict) and release.get("certification"):
+                        regional_ratings.add(str(release["certification"]).strip())
+            if regional_ratings:
+                age_ratings.update(regional_ratings)
+            else:
+                has_unrated = True
+        if has_unrated:
+            age_ratings.add("Unrated")
+        return {
+            "genres": [{"value": value, "name": value} for value in sorted(genres.values(), key=str.casefold)],
+            "providers": sorted(providers.values(), key=lambda item: item["name"].casefold()),
+            "age_ratings": [{"value": value, "name": value} for value in sorted(age_ratings, key=lambda value: (value == "Unrated", value.casefold()))],
+        }
+
     def search_shows(
         self, *, query: str = "", show_type: str = "", country: str = "ro",
         availability: str = "all", action: str = "", user_id: str = "", page: int = 1,
