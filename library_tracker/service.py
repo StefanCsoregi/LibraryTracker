@@ -236,6 +236,7 @@ def run_refresh(
                             max_retries=movie_cfg.max_retries,
                             retry_backoff=movie_cfg.retry_backoff_seconds,
                             request_delay=movie_cfg.request_delay_seconds,
+                            page_size=movie_cfg.page_size,
                         )
                         for country in movie_cfg.countries:
                             try:
