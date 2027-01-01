@@ -475,6 +475,34 @@ class TestMovieDatabase(unittest.TestCase):
             finally:
                 db.close()
 
+    def test_unrated_filter_includes_missing_and_explicit_unrated_certifications(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            db = MovieDatabase(Path(tmp) / "library.db")
+            try:
+                missing = _show("watchmode:missing-rating", title="Missing rating")
+                explicit = _show("watchmode:explicit-unrated", title="Explicit unrated")
+                explicit["ageRatings"] = [{"country": "RO", "rating": "UNRATED"}]
+                rated = _show("watchmode:rated", title="Rated title")
+                rated["ageRatings"] = [{"country": "RO", "rating": "12"}]
+                db.refresh_country("ro", ["netflix"], [missing, explicit, rated])
+
+                unrated_rows, unrated_total = db.search_shows(
+                    country="ro", age_ratings=["Unrated"]
+                )
+                self.assertEqual(unrated_total, 2)
+                self.assertEqual(
+                    {row["show_id"] for row in unrated_rows},
+                    {"watchmode:missing-rating", "watchmode:explicit-unrated"},
+                )
+
+                all_rows, all_total = db.search_shows(
+                    country="ro", age_ratings=["12", "Unrated"]
+                )
+                self.assertEqual(all_total, 3)
+                self.assertEqual(len(all_rows), 3)
+            finally:
+                db.close()
+
     def test_age_rating_variants_normalize_to_the_same_numeric_value(self):
         variants = ["+12", "12", "12+", "AP-12", "AP - 12", "A.P. - 12", "A.P.-12", "PG-12", "N-12", "NC-12"]
         self.assertEqual({MovieDatabase._normalize_age_rating(value) for value in variants}, {"12"})
