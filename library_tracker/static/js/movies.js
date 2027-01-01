@@ -26,6 +26,7 @@
   let filterOptionsLoaded = false;
   let searchTimer = null;
   let filterTimer = null;
+  let toastTimer = null;
   let activeRequestController = null;
   let requestSequence = 0;
   const initialParams = new URLSearchParams(window.location.search);
@@ -400,7 +401,8 @@
     toast.textContent = message;
     toast.classList.toggle("error", Boolean(isError));
     toast.classList.add("visible");
-    window.setTimeout(() => toast.classList.remove("visible"), 2500);
+    window.clearTimeout(toastTimer);
+    toastTimer = window.setTimeout(() => toast.classList.remove("visible"), 2500);
   }
 
   function scheduleLoadShows(delay = 140) {
@@ -411,7 +413,7 @@
     }, delay);
   }
 
-  async function loadShows() {
+  async function loadShows(scrollTop = false) {
     updateActiveFilterCount();
     const params = buildParams();
     window.history.replaceState(null, "", window.location.pathname + "?" + params.toString());
@@ -437,7 +439,7 @@
       hydrateFilterOptions(data.filter_options || {});
       if (reloadAfterOptions) {
         reloadAfterOptions = false;
-        loadShows();
+        loadShows(scrollTop);
         return;
       }
       renderShows(data.shows || []);
@@ -448,6 +450,7 @@
       pageLabel.textContent = "Page " + page + " of " + totalPages;
       previous.disabled = page <= 1;
       next.disabled = page >= totalPages;
+      if (scrollTop) window.scrollTo({ top: 0, behavior: "smooth" });
     } catch (error) {
       if (error.name === "AbortError" || sequence !== requestSequence) return;
       list.replaceChildren();
@@ -463,6 +466,7 @@
     if (!button) return;
     const showId = button.dataset.showId;
     const action = button.dataset.action;
+    const showTitle = button.closest(".show-card")?.querySelector(".show-title")?.textContent || "Title";
     const active = !button.classList.contains("active");
     button.disabled = true;
     try {
@@ -475,6 +479,7 @@
       if (!response.ok) throw new Error(data.error || "Unable to update action.");
       button.classList.toggle("active", active);
       button.setAttribute("aria-pressed", active ? "true" : "false");
+      showToast(active ? showTitle + ": marked as " + action : showTitle + ": " + action + " cleared");
       if (checkedValues("actions").length) loadShows();
     } catch (error) {
       showToast(error.message || "Unable to update action.", true);
@@ -511,8 +516,8 @@
   document.addEventListener("keydown", event => {
     if (event.key === "Escape" && panel.classList.contains("open")) closeDrawer();
   });
-  previous.addEventListener("click", () => { if (page > 1) { page -= 1; loadShows(); } });
-  next.addEventListener("click", () => { if (page < totalPages) { page += 1; loadShows(); } });
+  previous.addEventListener("click", () => { if (page > 1) { page -= 1; loadShows(true); } });
+  next.addEventListener("click", () => { if (page < totalPages) { page += 1; loadShows(true); } });
   for (const name of ["types", "availability", "actions"]) {
     if (initialParams.has(name) || initialParams.get(name + "_explicit") === "1") {
       const selected = new Set(initialParams.getAll(name));
