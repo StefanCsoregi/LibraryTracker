@@ -1197,7 +1197,7 @@ select {
 
 .toast {
   position: fixed;
-  bottom: 1.25rem;
+  top: 1.25rem;
   right: 1.25rem;
   z-index: 60;
   background: #1f2532;
@@ -1209,7 +1209,7 @@ select {
   font-weight: 600;
   box-shadow: var(--shadow);
   opacity: 0;
-  transform: translateY(12px);
+  transform: translateY(-12px);
   pointer-events: none;
   transition: opacity 0.2s, transform 0.2s;
 }
