@@ -337,6 +337,10 @@
       const available = allValues(name);
       if (!available.length) continue;
       const selected = checkedValues(name);
+      // Selecting every available option means this category is unrestricted.
+      // Omitting it also keeps titles with missing metadata in the results.
+      if (["genres", "providers", "age_ratings"].includes(name)
+          && selected.length === available.length) continue;
       if (selected.length) selected.forEach(value => params.append(name, value));
       else params.set(name + "_explicit", "1");
     }

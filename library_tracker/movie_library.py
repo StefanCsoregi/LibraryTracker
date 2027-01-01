@@ -1048,11 +1048,19 @@ class MovieDatabase:
                     params.append(country.lower())
                     params.extend(rating_values)
                 if "Unrated" in age_ratings:
-                    rating_parts.append("""NOT EXISTS (
-                        SELECT 1 FROM show_age_ratings age
-                        WHERE age.show_id=s.show_id AND age.country=?
+                    # Include both titles with no rating record and titles whose
+                    # source explicitly supplies an Unrated certification.
+                    rating_parts.append("""(
+                        NOT EXISTS (
+                            SELECT 1 FROM show_age_ratings age
+                            WHERE age.show_id=s.show_id AND age.country=?
+                        )
+                        OR EXISTS (
+                            SELECT 1 FROM show_age_ratings age
+                            WHERE age.show_id=s.show_id AND age.country=? AND age.rating='Unrated'
+                        )
                     )""")
-                    params.append(country.lower())
+                    params.extend([country.lower(), country.lower()])
                 clauses.append("(" + " OR ".join(rating_parts) + ")" if rating_parts else "0")
 
         where = " AND ".join(clauses)
