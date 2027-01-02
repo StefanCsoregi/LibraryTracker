@@ -1,6 +1,22 @@
 (() => {
   "use strict";
 
+  const topButton = document.getElementById("scroll-to-top");
+  if (topButton) {
+    const updateTopButton = () => {
+      topButton.hidden = window.scrollY < 300;
+    };
+
+    window.addEventListener("scroll", updateTopButton, {passive: true});
+    updateTopButton();
+    topButton.addEventListener("click", () => {
+      window.scrollTo({
+        top: 0,
+        behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth"
+      });
+    });
+  }
+
   // Games and Errors already manage the shared refresh button as part of their
   // page controllers. Movies and Admin use this common header controller.
   if (window.APP_BOOT || window.ERRORS_BOOT) return;
