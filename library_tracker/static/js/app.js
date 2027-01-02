@@ -690,6 +690,19 @@
           ? `${game.title}: marked as ${currentAction}`
           : `${game.title}: action cleared`
       );
+
+      // Refresh the list if the updated game no longer satisfies the action filter.
+      const selectedActions = getCheckedValues('actions');
+      const resultingActions = [
+        game.user_action,
+        game.bought ? 'Bought' : null,
+      ].filter(Boolean);
+      if (resultingActions.length === 0) resultingActions.push('No action');
+      const stillMatchesActionFilter = selectedActions.length > 0
+        && resultingActions.some((action) => selectedActions.includes(action));
+      if (!stillMatchesActionFilter) {
+        loadGames();
+      }
     } catch (err) {
       showToast(err.message || 'Failed to update action.', true);
     } finally {
