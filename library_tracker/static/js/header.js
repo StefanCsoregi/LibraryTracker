@@ -4,16 +4,26 @@
   const topButton = document.getElementById("scroll-to-top");
   if (topButton) {
     const updateTopButton = () => {
-      topButton.hidden = window.scrollY < 300;
+      const scrollTop = Math.max(
+        window.scrollY || 0,
+        document.documentElement.scrollTop || 0,
+        document.body?.scrollTop || 0
+      );
+      const threshold = window.matchMedia("(max-width: 640px)").matches ? 120 : 300;
+      topButton.hidden = scrollTop < threshold;
     };
 
     window.addEventListener("scroll", updateTopButton, {passive: true});
+    document.addEventListener("scroll", updateTopButton, {passive: true});
+    window.addEventListener("resize", updateTopButton, {passive: true});
     updateTopButton();
     topButton.addEventListener("click", () => {
       window.scrollTo({
         top: 0,
         behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth"
       });
+      document.documentElement.scrollTop = 0;
+      document.body.scrollTop = 0;
     });
   }
 
