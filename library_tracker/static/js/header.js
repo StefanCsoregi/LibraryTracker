@@ -3,27 +3,49 @@
 
   const topButton = document.getElementById("scroll-to-top");
   if (topButton) {
-    const updateTopButton = () => {
-      const scrollTop = Math.max(
-        window.scrollY || 0,
-        document.documentElement.scrollTop || 0,
-        document.body?.scrollTop || 0
-      );
-      const threshold = window.matchMedia("(max-width: 640px)").matches ? 120 : 300;
+    let activeScrollElement = null;
+
+    const getDocumentScrollTop = () => Math.max(
+      window.scrollY || 0,
+      document.scrollingElement?.scrollTop || 0,
+      document.documentElement.scrollTop || 0,
+      document.body?.scrollTop || 0
+    );
+
+    const updateTopButton = (scrollTarget = null) => {
+      const targetIsElement = scrollTarget && scrollTarget.nodeType === 1;
+      const targetScrollTop = targetIsElement ? scrollTarget.scrollTop || 0 : getDocumentScrollTop();
+      const scrollTop = Math.max(targetScrollTop, getDocumentScrollTop());
+      const threshold = window.matchMedia("(max-width: 640px)").matches ? 80 : 300;
+
+      if (targetIsElement && scrollTarget.scrollHeight > scrollTarget.clientHeight + 1) {
+        activeScrollElement = scrollTarget;
+      } else if (scrollTop === getDocumentScrollTop()) {
+        activeScrollElement = null;
+      }
+
       topButton.hidden = scrollTop < threshold;
     };
 
-    window.addEventListener("scroll", updateTopButton, {passive: true});
-    document.addEventListener("scroll", updateTopButton, {passive: true});
-    window.addEventListener("resize", updateTopButton, {passive: true});
+    // Capture scroll events because element scroll events do not bubble.
+    document.addEventListener("scroll", (event) => updateTopButton(event.target), {passive: true, capture: true});
+    window.addEventListener("scroll", () => updateTopButton(), {passive: true});
+    window.addEventListener("resize", () => updateTopButton(), {passive: true});
+    window.addEventListener("pageshow", () => updateTopButton(), {passive: true});
     updateTopButton();
+
     topButton.addEventListener("click", () => {
-      window.scrollTo({
-        top: 0,
-        behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth"
-      });
+      const behavior = window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth";
+      if (activeScrollElement && activeScrollElement.isConnected) {
+        activeScrollElement.scrollTo({top: 0, behavior});
+        activeScrollElement.scrollTop = 0;
+      }
+      window.scrollTo({top: 0, behavior});
+      if (document.scrollingElement) document.scrollingElement.scrollTop = 0;
       document.documentElement.scrollTop = 0;
       document.body.scrollTop = 0;
+      topButton.hidden = true;
+      activeScrollElement = null;
     });
   }
 
